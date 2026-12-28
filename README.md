@@ -6,11 +6,9 @@ Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The 
 
 ### Watch Jeebs at work
 
-- [Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
-- [Web only: Voyager 1 and the heliopause](assets/jeebs-web.gif)
-- [Specific tool: PubMed meniscal regeneration search](assets/jeebs-pubmed.gif)
+[Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
 
-These are real queries. The GIFs compress the wait; the displayed telemetry is unchanged. PubMed was expressly authorised for the demonstration.
+The demos use real queries. The GIFs compress the wait; the displayed telemetry is unchanged.
 
 [Idle](assets/jeebs-idle.png) · [Working](assets/jeebs-working.png) · [Answer](assets/jeebs-answer.png)
 
@@ -101,9 +99,9 @@ Classify each enabled tool based on where it obtains information. A personal kno
 For each query, choose:
 
 - **Local:** only tools classified as Local.
-- **Web:** only tools classified as Web.
+- **Web:** only tools classified as Web. [Watch a Web-only Voyager 1 query.](assets/jeebs-web.gif)
 - **Both:** both groups.
-- **Specific tools:** only the enabled tools you select.
+- **Specific tools:** only the enabled tools you select. [Watch a PubMed-only search on meniscal regeneration.](assets/jeebs-pubmed.gif) PubMed was expressly authorised for this demonstration.
 - **No tools:** use the LLM without MCP discovery or invocation.
 
 The app filters available tool schemas and checks requested tool calls against the selected scope. Unannotated read tools require approval; known write/destructive tools are excluded. This is not a network sandbox: classified Local servers may still access the network, and external LLM endpoints receive the prompt.
