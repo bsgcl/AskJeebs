@@ -4,9 +4,13 @@ Uppity Ctrl+F. A tiny, ephemeral desktop assistant for local LLMs and MCP tools,
 
 Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The conversation is forgotten unless you explicitly export it.
 
-![Ask Jeebs answering a local wiki query](assets/jeebs-demo.gif)
+### Watch Jeebs at work
 
-A real local MCP query. The GIF shortens the wait; the displayed telemetry is from the actual run.
+- [Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
+- [Web only: Voyager 1 and the heliopause](assets/jeebs-web.gif)
+- [Specific tool: PubMed meniscal regeneration search](assets/jeebs-pubmed.gif)
+
+These are real queries. The GIFs compress the wait; the displayed telemetry is unchanged. PubMed was expressly authorised for the demonstration.
 
 [Idle](assets/jeebs-idle.png) · [Working](assets/jeebs-working.png) · [Answer](assets/jeebs-answer.png)
 
