@@ -8,13 +8,15 @@ import ctypes, http.client, json, os, pathlib, queue, random, re, shutil, socket
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, font as tkfont
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.request import Request, urlopen, build_opener, HTTPHandler, HTTPSHandler
 from urllib.error import HTTPError
 
 HERE = pathlib.Path(__file__).resolve().parent
 SETTINGS = HERE / "settings.json"
 DEFAULT = dict(base_url="http://127.0.0.1:8088/v1", model="", api_key_env="OPENAI_API_KEY",
-               proxy_cli="", mcp_servers=[], selected=None, max_rounds=6, export_dir="", tool_categories={}, shortcut="Ctrl+Alt+F", always_on_top=True)
+               proxy_cli="", mcp_servers=[], selected=None, max_rounds=6, export_dir="", tool_categories={}, shortcut="Ctrl+Alt+F", always_on_top=True, location="", currency="")
+FX_KEY="AskJeebs:convert_currency"
 SYSTEM = ("You are Ask Jeebs, a concise, accurate retrieval assistant. Use the enabled tools to answer "
           "questions about the user's history; search using short keywords, then read relevant pages. "
           "Never claim a guess or suggested test was confirmed. Distinguish plans from outcomes. "
@@ -28,6 +30,25 @@ PHRASES = ["Reticulating splines", "Reversing the polarity", "Rerouting auxiliar
 BG="#15171b"; PANEL="#1e2229"; FG="#e9e6dd"; MUTED="#a0a8b3"; AMBER="#e0a46e"
 TRANSPARENT="#ff00ff"; BUBBLE_OUTLINE="#424a56"; INPUT_BG="#15181e"
 PROXY_CACHE={}; PROXY_LOCK=threading.Lock(); CAPACITY_CACHE={}
+
+def currency_code(value):
+    code=str(value).strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}",code):raise ValueError("Use a three-letter currency code (e.g. AUD, USD, EUR).")
+    return code
+
+def query_context(cfg, conversion=False):
+    now=datetime.now().astimezone()
+    lines=[f"Current local date and time: {now.isoformat(timespec='seconds')} (numeric UTC offset). Use this clock for date/time questions. State the supplied numeric UTC offset only; omit timezone names and abbreviations."]
+    location=str(cfg.get("location","")).strip()
+    currency=str(cfg.get("currency","")).strip()
+    if location:lines.append("User's broad location: "+json.dumps(location,ensure_ascii=False)+".")
+    if currency:lines.append("Preferred currency: "+currency_code(currency)+".")
+    lines.append("Preserve the source price, currency and market. A bare $ is ambiguous; never assume it is the preferred currency. Verify the source currency and local market before claiming a local price. A converted foreign price is not a local retail price; taxes, shipping and fees may differ.")
+    if conversion:
+        lines.append("When a relevant foreign price has a verified currency, call convert_currency automatically to give an approximate preferred-currency equivalent alongside the original. Cite the Frankfurter rate date. Do not convert ambiguous prices or invent rates.")
+    else:
+        lines.append("Do not invent current exchange rates or silently relabel foreign prices.")
+    return "\n"+"\n".join(lines)
 
 def load():
     cfg = dict(DEFAULT)
@@ -395,6 +416,34 @@ class StdioMCP:
         try:self.p.wait(timeout=3)
         except subprocess.TimeoutExpired:self.abort();self.p.wait()
 
+def fx_tool(cfg):
+    target=currency_code(cfg["currency"])
+    return dict(key=FX_KEY,server="AskJeebs",name="convert_currency",
+                description=f"Convert a known source-currency amount to {target} using Frankfurter reference rates. Only use when the source currency is verified. Returns original amount, converted amount, rate and rate date.",
+                schema={"type":"object","properties":{"amount":{"type":"number","description":"Original amount"},"source_currency":{"type":"string","description":"Verified three-letter ISO currency code, e.g. USD"}},"required":["amount","source_currency"],"additionalProperties":False},
+                proxy=None,client=None,trusted=True,builtin_fx=True,target=target)
+
+def convert_currency(t,args):
+    source=currency_code(args.get("source_currency",""))
+    target=t["target"]
+    try:
+        amount=Decimal(str(args["amount"]))
+        if not amount.is_finite() or abs(amount)>Decimal("1e18"):raise ValueError("Invalid amount")
+    except (InvalidOperation,KeyError,TypeError):raise ValueError("Invalid amount") from None
+    if source==target:
+        return {"original":str(amount),"source_currency":source,"converted":str(amount),"target_currency":target,"rate":"1","note":"Same currency; no exchange rate needed."}
+    url=f"https://api.frankfurter.dev/v2/rate/{source}/{target}"
+    with request(url,timeout=10) as response:
+        data=json.load(response,parse_float=Decimal)
+    check_job()
+    if data.get("base")!=source or data.get("quote")!=target:raise ValueError("Unexpected exchange rate pair")
+    rate=Decimal(str(data["rate"]))
+    if not rate.is_finite() or rate<=0:raise ValueError("Invalid exchange rate")
+    date=datetime.strptime(data["date"],"%Y-%m-%d").date().isoformat()
+    converted=(amount*rate).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    return {"original":str(amount),"source_currency":source,"converted":str(converted),"target_currency":target,
+            "rate":str(rate),"rate_date":date,"source":url,"note":"Approximate reference-rate equivalent; not a local retail quote. Excludes taxes, shipping and fees."}
+
 def discover(cfg, refresh=False):
     tools=[]; clients=[]
     if cfg.get("proxy_cli"):
@@ -430,12 +479,15 @@ def discover(cfg, refresh=False):
     except Exception:
         for c in clients:c.close()
         raise
+    tools=[t for t in tools if t["key"]!=FX_KEY]
+    if cfg.get("currency"):tools.append(fx_tool(cfg))
     return tools,clients
 
 def selection(cfg, t):
     key=t["key"]
     category=(cfg.get("tool_categories") or {}).get(key)
     mode=cfg.get("scope","Local")
+    if key==FX_KEY and (not cfg.get("currency") or category!="Web"):return False
     if key not in (cfg.get("selected") or []) or category not in ("Local","Web"):return False
     if mode=="Specific":return key in (cfg.get("specific_tools") or [])
     return mode=="Both" or mode==category
@@ -446,6 +498,7 @@ def visible_history(history):
             and not m.get("tool_calls")]
 
 def invoke(t,args):
+    if t.get("builtin_fx"):return convert_currency(t,args)
     if t["proxy"]:
         return cli(t["proxy"],["call","tool-read","--tool-name="+t["key"],
                               "--json_args="+json.dumps(args,ensure_ascii=False),"--output","json"])
@@ -572,19 +625,20 @@ def answer_impl(cfg,history,emit,stop,approve):
     if scope=="No tools":
         if stop.is_set():raise InterruptedError()
         model=model_id(cfg);emit("capacity",context_capacity(cfg,model))
-        msgs=[{"role":"system","content":"You are Ask Jeebs. Answer concisely in Australian English using conversation context and your own knowledge. No tools are available. Never claim to have searched or verified external sources; state uncertainty."}]+history
+        msgs=[{"role":"system","content":"You are Ask Jeebs. Answer concisely in Australian English using conversation context and your own knowledge. No tools are available. Never claim to have searched or verified external sources; state uncertainty."+query_context(cfg)}]+history
         m=completion(cfg,model,msgs,[],emit,stop)
         if m.get("tool_calls"):return finish("No tools are enabled for this question.")
         return finish(m.get("content"))
     if not allowed:return finish(f"No enabled {scope} tools. Assign tools in Settings or choose another scope.")
-    tools,clients=discover(scoped)
+    # A currency-only query needs no MCP discovery.
+    tools,clients=([fx_tool(cfg)],[]) if allowed==[FX_KEY] else discover(scoped)
     try:
         chosen=[t for t in tools if selection(cfg,t)]
         if not chosen:return finish(f"No connected {scope} tools. Check Settings or choose another scope.")
         lookup,spec=schemas(chosen)
         model=model_id(cfg)
         emit("capacity",context_capacity(cfg,model))
-        msgs=[{"role":"system","content":SYSTEM}]+history[:]
+        msgs=[{"role":"system","content":SYSTEM+query_context(cfg,any(t.get("builtin_fx") for t in chosen))}]+history[:]
         if scope=="Web":
             msgs[0]["content"]+=" Use the enabled web retrieval tools for external facts. Cite source URLs and state when evidence is missing."
         elif scope=="Local":
@@ -1163,6 +1217,12 @@ class App:
         fields["shortcut"]=shortcut;self.clipboard_menu(shortcut)
         always_on_top=tk.BooleanVar(master=win,value=self.cfg.get("always_on_top",True))
         tk.Checkbutton(win,text="Always on top",variable=always_on_top,bg=BG,fg=FG,selectcolor=PANEL,activebackground=BG,activeforeground=FG,highlightthickness=0).pack(anchor="w",padx=15,pady=(4,0))
+        locale_row=tk.Frame(win,bg=BG);locale_row.pack(fill="x",padx=15,pady=(5,0))
+        for key,label,width in [("location","Broad location (optional)",38),("currency","Currency (e.g. AUD)",18)]:
+            box=tk.Frame(locale_row,bg=BG);box.pack(side="left",fill="x",expand=key=="location",padx=(0,8) if key=="location" else 0)
+            tk.Label(box,text=label,bg=BG,fg=MUTED,anchor="w").pack(fill="x")
+            ent=tk.Entry(box,width=width,bg=PANEL,fg=FG,insertbackground=FG,relief="flat")
+            ent.insert(0,str(self.cfg.get(key,"")));ent.pack(fill="x",ipady=4);fields[key]=ent;self.clipboard_menu(ent)
         tk.Label(win,text="Export folder (blank = exports beside script)",bg=BG,fg=MUTED,anchor="w").pack(fill="x",padx=15,pady=(7,0))
         export_row=tk.Frame(win,bg=BG);export_row.pack(fill="x",padx=15)
         export_entry=tk.Entry(export_row,bg=PANEL,fg=FG,insertbackground=FG,relief="flat")
@@ -1176,7 +1236,7 @@ class App:
         tk.Button(export_row,text="Browse…",command=choose_export_folder,bg=PANEL,fg=FG,relief="flat",padx=8).pack(side="right",padx=(6,0))
         tk.Label(win,text="Direct MCP servers (JSON: name + url, or name + command / args)",bg=BG,fg=MUTED).pack(anchor="w",padx=15,pady=(8,0))
         raw=tk.Text(win,height=3,bg=PANEL,fg=FG,insertbackground=FG,relief="flat");raw.insert("1.0",json.dumps(self.cfg.get("mcp_servers",[]),indent=1));raw.pack(fill="x",padx=15);self.clipboard_menu(raw)
-        tk.Label(win,text="Click Access to cycle Off / Local / Web. [ask] requires approval.",bg=BG,fg=MUTED).pack(anchor="w",padx=15,pady=(8,0))
+        tk.Label(win,text="Click Access to cycle Off / Local / Web. Frankfurter: Off / Web. [ask] requires approval.",bg=BG,fg=MUTED).pack(anchor="w",padx=15,pady=(8,0))
         style=ttk.Style(win)
         style.configure("Jeebs.Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=25)
         style.configure("Jeebs.Treeview.Heading",background=BG,foreground=FG)
@@ -1196,7 +1256,7 @@ class App:
             if tree.identify_region(event.x,event.y)!="cell" or tree.identify_column(event.x)!="#2":return
             key=tree.identify_row(event.y)
             if not key:return
-            next_access={"Off":"Local","Unassigned":"Local","Local":"Web","Web":"Off"}[access(key)]
+            next_access=("Off" if access(key)=="Web" else "Web") if key==FX_KEY else {"Off":"Local","Unassigned":"Local","Local":"Web","Web":"Off"}[access(key)]
             if next_access=="Off":enabled.discard(key);groups.pop(key,None)
             else:enabled.add(key);groups[key]=next_access
             tree.set(key,"access",next_access)
@@ -1206,6 +1266,8 @@ class App:
         def collect():
             cfg=dict(self.cfg);cfg.update({k:e.get().strip() for k,e in fields.items()})
             cfg["always_on_top"]=always_on_top.get()
+            if cfg["currency"]:cfg["currency"]=currency_code(cfg["currency"])
+            if not cfg["currency"]:enabled.discard(FX_KEY);groups.pop(FX_KEY,None)
             cfg["mcp_servers"]=json.loads(raw.get("1.0","end"))
             if not isinstance(cfg["mcp_servers"],list):raise ValueError("MCP servers must be a JSON list")
             cfg["selected"]=sorted(enabled)

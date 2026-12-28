@@ -72,14 +72,19 @@ These launchers are optional; neither requires changes to the single-file applic
 2. Enter a model ID, or leave it blank to use the first model from the endpoint's `/models` response.
 3. If the endpoint requires a key, set the named environment variable; by default, `OPENAI_API_KEY`. Desktop launchers may not inherit environment variables from your terminal.
 4. Optionally configure MCPProxy's executable path, direct MCP servers, or both.
-5. Select **Discover tools** and click each tool's Access cell to cycle Off / Local / Web.
-6. Choose a global shortcut, set Always on top and select an export directory, then save.
+5. Optionally enter your broad location and preferred three-letter currency code (e.g. AUD).
+6. Select **Discover tools** and click each tool's Access cell to cycle Off / Local / Web. The built-in currency tool supports Off / Web only.
+7. Choose a global shortcut, set Always on top and select an export directory, then save.
 
 **Always on top** is enabled by default. Disable it to let other windows cover Jeebs. Jeebs retains its borderless design, so it may not appear in Alt+Tab; use your configured global shortcut to summon it.
 
 The default shortcut is **Ctrl+Alt+F**. Examples include `Ctrl+Shift+Space`, `Cmd+Shift+K` and `Off`. With Off, launch the script manually or via a desktop shortcut; Esc cancels and clears the conversation but leaves the window visible.
 
 Settings are stored in `settings.json` beside the script. 
+
+Jeebs includes the computer's current local date, time and UTC offset in each question. Optionally set a broad location and preferred three-letter currency code (e.g. AUD) in Settings. No location lookup occurs. These values are included in prompts sent to the configured model.
+
+To enable automatic currency conversion, enter a currency code, select **Discover tools**, set `AskJeebs:convert_currency` to Web, then save. This built-in tool uses the free [Frankfurter API](https://frankfurter.dev/) without an API key or additional dependencies. It requires a model and endpoint that support structured tool calls. It is available in Web, Both, or when explicitly selected in Specific tools. Local and No tools never call it. Only the currency pair is sent to Frankfurter; Python calculates the approximate equivalent from the returned reference rate. The original currency and source market still matter, and conversions exclude tax, fees and shipping. The model must correctly identify the source currency; it should not guess from a bare dollar sign.
 
 ### What is MCP?
 
