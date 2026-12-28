@@ -4,6 +4,12 @@ Uppity Ctrl+F. A tiny, ephemeral desktop assistant for local LLMs and MCP tools,
 
 Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The conversation is forgotten unless you explicitly export it.
 
+![Ask Jeebs answering a local wiki query](assets/jeebs-demo.gif)
+
+A real local MCP query. The GIF shortens the wait; the displayed telemetry is from the actual run.
+
+[Idle](assets/jeebs-idle.png) · [Working](assets/jeebs-working.png) · [Answer](assets/jeebs-answer.png)
+
 ## Requirements
 
 - Python 3.10 or newer, with Tkinter (on Debian/Ubuntu, install `python3-tk`).
