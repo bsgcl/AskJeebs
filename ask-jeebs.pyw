@@ -45,7 +45,7 @@ def query_context(cfg, conversion=False):
     if currency:lines.append("Preferred currency: "+currency_code(currency)+".")
     lines.append("Preserve the source price, currency and market. A bare $ is ambiguous; never assume it is the preferred currency. Verify the source currency and local market before claiming a local price. A converted foreign price is not a local retail price; taxes, shipping and fees may differ.")
     if conversion:
-        lines.append("When a relevant foreign price has a verified currency, call convert_currency automatically to give an approximate preferred-currency equivalent alongside the original. Cite the Frankfurter rate date. Do not convert ambiguous prices or invent rates.")
+        lines.append("For currency conversions or current exchange rates, prefer AskJeebs__convert_currency over web search. Respect the explicitly requested source and destination currencies, even if they differ from the preferred currency. Use amount 1 for an exchange-rate query. When a relevant foreign price has a verified currency and no other destination is requested, convert to the preferred currency automatically. Preserve the original amount and cite the Frankfurter rate date. Do not convert ambiguous prices or invent rates.")
     else:
         lines.append("Do not invent current exchange rates or silently relabel foreign prices.")
     return "\n"+"\n".join(lines)
@@ -419,13 +419,13 @@ class StdioMCP:
 def fx_tool(cfg):
     target=currency_code(cfg["currency"])
     return dict(key=FX_KEY,server="AskJeebs",name="convert_currency",
-                description=f"Convert a known source-currency amount to {target} using Frankfurter reference rates. Only use when the source currency is verified. Returns original amount, converted amount, rate and rate date.",
-                schema={"type":"object","properties":{"amount":{"type":"number","description":"Original amount"},"source_currency":{"type":"string","description":"Verified three-letter ISO currency code, e.g. USD"}},"required":["amount","source_currency"],"additionalProperties":False},
+                description=f"Convert any known source currency to a requested destination using Frankfurter reference rates. Prefer this tool to web search for exchange rates. If target_currency is omitted, the destination defaults to {target}. Use amount 1 for exchange-rate queries. Returns original amount, converted amount, rate and rate date.",
+                schema={"type":"object","properties":{"amount":{"type":"number","description":"Original amount"},"source_currency":{"type":"string","description":"Verified source ISO currency code, e.g. AUD"},"target_currency":{"type":"string","description":f"Requested destination ISO currency code, e.g. USD. Omit only if converting to preferred currency ({target})."}},"required":["amount","source_currency"],"additionalProperties":False},
                 proxy=None,client=None,trusted=True,builtin_fx=True,target=target)
 
 def convert_currency(t,args):
     source=currency_code(args.get("source_currency",""))
-    target=t["target"]
+    target=currency_code(args.get("target_currency",t["target"]))
     try:
         amount=Decimal(str(args["amount"]))
         if not amount.is_finite() or abs(amount)>Decimal("1e18"):raise ValueError("Invalid amount")
