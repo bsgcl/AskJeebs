@@ -1,0 +1,91 @@
+# AskJeebs
+
+Uppity Ctrl+F. A tiny, ephemeral desktop assistant for local LLMs and MCP tools, accompanied by an increasingly distressed robot.
+
+Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The conversation is forgotten unless you explicitly export it.
+
+## Requirements
+
+- Python 3.10 or newer, with Tkinter (on Debian/Ubuntu, install `python3-tk`).
+- An OpenAI-compatible chat completions endpoint, such as llama.cpp. For MCP use, choose a model and server that support structured tool calls.
+- Optional: MCPProxy or individual MCP servers.
+- Optional: `pynput` for the built-in global shortcut on macOS or Linux X11. Windows uses its native hotkey API.
+
+No Electron, browser engine or additional Python framework.
+
+## Run
+
+```sh
+git clone https://github.com/bsgcl/AskJeebs.git
+cd AskJeebs
+python ask-jeebs.py
+```
+
+On macOS/Linux, use `python3` if required. To enable the optional global shortcut:
+
+```sh
+python3 -m pip install pynput
+```
+
+On macOS, grant the Python launcher the necessary Accessibility/Input Monitoring permissions. Wayland restricts global keyboard hooks: set the shortcut to Off and use a desktop/compositor shortcut to launch the script instead. The application has been tested on Windows; macOS/Linux implementations have not been tested on those desktops.
+
+## Settings
+
+1. Enter the OpenAI-compatible base URL (default: `http://127.0.0.1:8088/v1`).
+2. Enter a model ID, or leave it blank to use the first model the endpoint lists.
+3. If the endpoint requires a key, set the named environment variable; by default, `OPENAI_API_KEY`.
+4. Optionally configure MCPProxy's executable path, direct MCP servers, or both.
+5. Select **Discover tools** and click each tool's Access cell to cycle Off / Local / Web.
+6. Choose a global shortcut and export directory, then save.
+
+The default shortcut is **Ctrl+Alt+F**. Examples include `Ctrl+Shift+Space`, `Cmd+Shift+K` and `Off`. With Off, launch the script manually or via a desktop shortcut; Esc exits the application.
+
+Settings are stored in `settings.json` beside the script. Set API keys in environment variables, not in files you share.
+
+### MCP
+
+MCP (Model Context Protocol) lets the model query external tools and information sources rather than relying solely on its training data.
+
+AskJeebs can discover read tools via MCPProxy, direct Streamable HTTP MCP endpoints, or stdio-based servers. For direct servers, enter a JSON array in Settings, for example (replace the placeholders):
+
+```json
+[
+  {"name": "my-http-mcp", "url": "http://127.0.0.1:1234/mcp"},
+  {"name": "my-stdio-mcp", "command": "python", "args": ["path/to/server.py"]}
+]
+```
+
+HTTP servers can optionally specify a `token_env` environment-variable name. Stdio servers can optionally specify `cwd` and an `env` object.
+
+Classify each enabled tool based on where it obtains information. A personal knowledge base or offline OCR tool is typically Local; an internet search or remote research database is typically Web. Classification is user-defined, not inferred from the transport.
+
+For each query, choose:
+
+- **Local:** only tools classified as Local.
+- **Web:** only tools classified as Web.
+- **Both:** both groups.
+- **Specific tools:** only the enabled tools you select.
+- **No tools:** use the LLM without MCP discovery or invocation.
+
+The app filters available tool schemas and checks requested tool calls against the selected scope. Unannotated read tools require approval; known write/destructive tools are excluded. This is not a network sandbox: classified Local servers may still access the network, and external LLM endpoints receive the prompt.
+
+Useful examples include [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) for personal knowledge bases and web-search MCPs of your choice.
+
+## Everyday use
+
+- Enter to ask; Esc to dismiss and forget. The close button quits.
+- Drag the heading/robot to move the overlay; drag the bottom-right handle to resize.
+- PP/TG show prompt-processing and generation speeds when reported by the endpoint; CTX shows reported context usage/capacity where available.
+- Copy answer copies the latest response. Export chat saves the complete visible conversation to a timestamped UTF-8 Markdown file and opens its destination folder. The default directory is `exports/`.
+- Old raw MCP results are discarded between turns; the visible questions and answers remain until dismissal. This saves context, but detailed follow-ups may need to retrieve a source again.
+- Esc and Quit disconnect active inference and cancel Jeebs-owned tool subprocesses. The model server and MCPProxy remain running. Cancellation of work on an external server depends on its implementation.
+
+Nothing is automatically exported. A configured inference endpoint or MCP server may have its own logs or retention policies.
+
+## Limitations
+
+Small models can misunderstand retrieved evidence, choose irrelevant tools, hallucinate source details or emit malformed tool calls. Jeebs does not magically solve those problems. Treat answers accordingly.
+
+## Licence
+
+MIT.

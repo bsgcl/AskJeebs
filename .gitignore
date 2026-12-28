@@ -1,0 +1,15 @@
+# Private local configuration and chat exports
+settings.json
+settings.tmp
+exports/
+.env
+.env.*
+*.log
+
+# Python and editor artefacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
