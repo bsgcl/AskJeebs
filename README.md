@@ -29,6 +29,33 @@ python3 -m pip install pynput
 
 On macOS, grant the Python launcher the necessary Accessibility/Input Monitoring permissions. Wayland restricts global keyboard hooks: set the shortcut to Off and use a desktop/compositor shortcut to launch the script instead. The application has been tested on Windows; macOS/Linux implementations have not been tested on those desktops.
 
+### Launch without a terminal
+
+The `.pyw` extension selects the windowless Python launcher on Windows. Linux and macOS run the same Python source, but their file managers do not guarantee a console-free double-click launch.
+
+**Linux:** Create `~/.local/share/applications/ask-jeebs.desktop` with the following contents:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Ask Jeebs
+Exec=/usr/bin/python3 "/home/you/AskJeebs/ask-jeebs.pyw"
+Terminal=false
+Categories=Utility;
+```
+
+Replace both paths with the absolute paths to your Python interpreter and AskJeebs script. Find the interpreter with `command -v python3`. Launch Ask Jeebs from your desktop's application menu. On Wayland, use the desktop's own keyboard shortcut settings if global hooks are unavailable.
+
+**macOS:** Open Automator, create an Application, and add a Run Shell Script action. Enter:
+
+```sh
+exec "/absolute/path/to/python3" "/absolute/path/to/AskJeebs/ask-jeebs.pyw"
+```
+
+Replace the paths with your actual interpreter (find it with `command -v python3`) and script. Save the application as Ask Jeebs.app, then launch it from Finder or Spotlight. Use a Python installation with Tkinter support.
+
+These launchers are optional; neither requires changes to the single-file application. The Linux and macOS launcher instructions have not been tested on those desktops.
+
 ## Settings
 
 1. Enter the OpenAI-compatible base URL (default: `http://127.0.0.1:8088/v1`).
