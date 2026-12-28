@@ -18,10 +18,10 @@ No Electron, browser engine or additional Python framework.
 ```sh
 git clone https://github.com/bsgcl/AskJeebs.git
 cd AskJeebs
-python ask-jeebs.py
+python ask-jeebs.pyw
 ```
 
-On macOS/Linux, use `python3` if required. To enable the optional global shortcut:
+On Windows, double-click `ask-jeebs.pyw` or run `pythonw ask-jeebs.pyw` for a console-free launch. On macOS/Linux, use `python3` if required. To enable the optional global shortcut:
 
 ```sh
 python3 -m pip install pynput
