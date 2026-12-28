@@ -6,7 +6,7 @@ Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The 
 
 ### Watch Jeebs at work
 
-[Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
+![Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
 
 The demos use real queries. The GIFs compress the wait; the displayed telemetry is unchanged.
 
@@ -99,14 +99,24 @@ Classify each enabled tool based on where it obtains information. A personal kno
 For each query, choose:
 
 - **Local:** only tools classified as Local.
-- **Web:** only tools classified as Web. [Watch a Web-only Voyager 1 query.](assets/jeebs-web.gif)
+- **Web:** only tools classified as Web.
 - **Both:** both groups.
-- **Specific tools:** only the enabled tools you select. [Watch a PubMed-only search on meniscal regeneration.](assets/jeebs-pubmed.gif) PubMed was expressly authorised for this demonstration.
+- **Specific tools:** only the enabled tools you select.
 - **No tools:** use the LLM without MCP discovery or invocation.
 
 The app filters available tool schemas and checks requested tool calls against the selected scope. Unannotated read tools require approval; known write/destructive tools are excluded. This is not a network sandbox: classified Local servers may still access the network, and external LLM endpoints receive the prompt.
 
 Useful examples include [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) for personal knowledge bases and web-search MCPs of your choice.
+
+#### Web-only search
+
+![Web-only Voyager 1 query](assets/jeebs-web.gif)
+
+#### Specific tools: PubMed
+
+![PubMed-only meniscal regeneration search](assets/jeebs-pubmed.gif)
+
+PubMed was expressly authorised for this demonstration.
 
 ## Everyday use
 
