@@ -1,6 +1,6 @@
 # AskJeebs
 
-Uppity Ctrl+F. A tiny, ephemeral desktop assistant for local LLMs and MCP tools, accompanied by an increasingly distressed robot.
+A tiny, ephemeral desktop assistant for local LLMs and MCP tools, accompanied by an increasingly distressed robot.
 
 Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The conversation is forgotten unless you explicitly export it.
 
@@ -8,9 +8,6 @@ Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The 
 
 ![Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
 
-The demos use real queries. The GIFs compress the wait; the displayed telemetry is unchanged.
-
-[Idle](assets/jeebs-idle.png) · [Working](assets/jeebs-working.png) · [Answer](assets/jeebs-answer.png)
 
 ## Requirements
 
@@ -19,7 +16,7 @@ The demos use real queries. The GIFs compress the wait; the displayed telemetry 
 - Optional: MCPProxy or individual MCP servers.
 - Optional: `pynput` for the built-in global shortcut on macOS or Linux X11. Windows uses its native hotkey API.
 
-No Electron, browser engine or additional Python framework.
+That's it. No Electron or any other guff.
 
 ## Run
 
@@ -77,9 +74,9 @@ These launchers are optional; neither requires changes to the single-file applic
 
 The default shortcut is **Ctrl+Alt+F**. Examples include `Ctrl+Shift+Space`, `Cmd+Shift+K` and `Off`. With Off, launch the script manually or via a desktop shortcut; Esc cancels and clears the conversation but leaves the window visible.
 
-Settings are stored in `settings.json` beside the script. Set API keys in environment variables, not in files you share.
+Settings are stored in `settings.json` beside the script. 
 
-### MCP
+### What is MCP?
 
 MCP (Model Context Protocol) lets the model query external tools and information sources rather than relying solely on its training data.
 
@@ -106,7 +103,9 @@ For each query, choose:
 
 The app filters available tool schemas and checks requested tool calls against the selected scope. Unannotated read tools require approval; known write/destructive tools are excluded. This is not a network sandbox: classified Local servers may still access the network, and external LLM endpoints receive the prompt.
 
-Useful examples include [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) for personal knowledge bases and web-search MCPs of your choice.
+Useful examples include [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) for personal knowledge bases and web-search MCPs of your choice and [KIWIX MCP](https://github.com/OscillateLabsLLC/kiwix-mcp) for offline Wikipedia searching (ZIM files).
+
+Some examples below - 
 
 #### Web-only search
 
@@ -131,7 +130,7 @@ Nothing is automatically exported. A configured inference endpoint or MCP server
 
 ## Limitations
 
-Small models can misunderstand retrieved evidence, choose irrelevant tools, hallucinate source details or emit malformed tool calls. Jeebs does not magically solve those problems. Treat answers accordingly.
+Small models can (and will) misunderstand retrieved evidence, choose irrelevant tools, hallucinate source details or emit malformed tool calls. Jeebs does not magically solve those problems. Manage expectations accordingly! 
 
 ## Licence
 
