@@ -14,7 +14,7 @@ from urllib.error import HTTPError
 HERE = pathlib.Path(__file__).resolve().parent
 SETTINGS = HERE / "settings.json"
 DEFAULT = dict(base_url="http://127.0.0.1:8088/v1", model="", api_key_env="OPENAI_API_KEY",
-               proxy_cli="", mcp_servers=[], selected=None, max_rounds=6, export_dir="", tool_categories={}, shortcut="Ctrl+Alt+F")
+               proxy_cli="", mcp_servers=[], selected=None, max_rounds=6, export_dir="", tool_categories={}, shortcut="Ctrl+Alt+F", always_on_top=True)
 SYSTEM = ("You are Ask Jeebs, a concise, accurate retrieval assistant. Use the enabled tools to answer "
           "questions about the user's history; search using short keywords, then read relevant pages. "
           "Never claim a guess or suggested test was confirmed. Distinguish plans from outcomes. "
@@ -653,7 +653,7 @@ class App:
     def __init__(self):
         self.cfg=load(); self.root=tk.Tk(); self.root.title("Ask Jeebs")
         self.root.overrideredirect(True)
-        self.root.attributes("-topmost",True)
+        self.root.attributes("-topmost",self.cfg.get("always_on_top",True))
         self.backdrop=BG
         if sys.platform=="win32":
             try:
@@ -1077,7 +1077,7 @@ class App:
             messagebox.showinfo("Specific tools","Enable and categorise tools in Settings first.",parent=self.root);return
         self.settings_open=True
         win=tk.Toplevel(self.root);win.title("Select specific tools");win.configure(bg=BG);win.geometry("530x330")
-        win.transient(self.root);win.attributes("-topmost",True);win.grab_set()
+        win.transient(self.root);win.attributes("-topmost",self.cfg.get("always_on_top",True));win.grab_set()
         tk.Label(win,text="Select only the tools you want to give Jeebs.",bg=BG,fg=MUTED,anchor="w").pack(fill="x",padx=12,pady=10)
         body=tk.Frame(win,bg=BG);body.pack(fill="both",expand=True,padx=12)
         lb=tk.Listbox(body,selectmode="multiple",exportselection=False,bg=PANEL,fg=FG,selectbackground="#60472f",relief="flat")
@@ -1151,7 +1151,7 @@ class App:
     def settings(self):
         if self.settings_open or self.busy:return
         self.settings_open=True
-        win=tk.Toplevel(self.root);win.title("Ask Jeebs · Settings");win.configure(bg=BG);win.geometry("650x675");win.attributes("-topmost",True)
+        win=tk.Toplevel(self.root);win.title("Ask Jeebs · Settings");win.configure(bg=BG);win.geometry("650x675");win.attributes("-topmost",self.cfg.get("always_on_top",True))
         win.transient(self.root);win.grab_set()
         fields={}
         for key,label in [("base_url","OpenAI-compatible API base URL"),("model","Model (blank = first listed)"),("api_key_env","API key environment variable"),("proxy_cli","MCPProxy executable (optional)")]:
@@ -1161,6 +1161,8 @@ class App:
         shortcut=tk.Entry(win,bg=PANEL,fg=FG,insertbackground=FG,relief="flat")
         shortcut.insert(0,self.cfg.get("shortcut","Ctrl+Alt+F"));shortcut.pack(fill="x",padx=15,ipady=4)
         fields["shortcut"]=shortcut;self.clipboard_menu(shortcut)
+        always_on_top=tk.BooleanVar(master=win,value=self.cfg.get("always_on_top",True))
+        tk.Checkbutton(win,text="Always on top",variable=always_on_top,bg=BG,fg=FG,selectcolor=PANEL,activebackground=BG,activeforeground=FG,highlightthickness=0).pack(anchor="w",padx=15,pady=(4,0))
         tk.Label(win,text="Export folder (blank = exports beside script)",bg=BG,fg=MUTED,anchor="w").pack(fill="x",padx=15,pady=(7,0))
         export_row=tk.Frame(win,bg=BG);export_row.pack(fill="x",padx=15)
         export_entry=tk.Entry(export_row,bg=PANEL,fg=FG,insertbackground=FG,relief="flat")
@@ -1203,6 +1205,7 @@ class App:
         info=tk.Label(win,text="",bg=BG,fg=AMBER);info.pack(fill="x")
         def collect():
             cfg=dict(self.cfg);cfg.update({k:e.get().strip() for k,e in fields.items()})
+            cfg["always_on_top"]=always_on_top.get()
             cfg["mcp_servers"]=json.loads(raw.get("1.0","end"))
             if not isinstance(cfg["mcp_servers"],list):raise ValueError("MCP servers must be a JSON list")
             cfg["selected"]=sorted(enabled)
@@ -1249,6 +1252,7 @@ class App:
                 save(cfg)
                 if changed:self.swap_shortcut(replacement);replacement=None
                 self.cfg=cfg
+                self.root.attributes("-topmost",cfg["always_on_top"])
                 self.specific_tools=[k for k in self.specific_tools if selection({**cfg,"scope":"Both"},{"key":k})]
                 if self.scope.get()=="Specific":self.set_scope("Specific" if self.specific_tools else "Local")
                 close()

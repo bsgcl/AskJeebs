@@ -63,7 +63,9 @@ These launchers are optional; neither requires changes to the single-file applic
 3. If the endpoint requires a key, set the named environment variable; by default, `OPENAI_API_KEY`.
 4. Optionally configure MCPProxy's executable path, direct MCP servers, or both.
 5. Select **Discover tools** and click each tool's Access cell to cycle Off / Local / Web.
-6. Choose a global shortcut and export directory, then save.
+6. Choose a global shortcut, set Always on top and select an export directory, then save.
+
+**Always on top** is enabled by default. Disable it to let other windows cover Jeebs. Jeebs retains its borderless design, so it may not appear in Alt+Tab; use your configured global shortcut to summon it.
 
 The default shortcut is **Ctrl+Alt+F**. Examples include `Ctrl+Shift+Space`, `Cmd+Shift+K` and `Off`. With Off, launch the script manually or via a desktop shortcut; Esc cancels and clears the conversation but leaves the window visible.
 
