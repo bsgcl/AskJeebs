@@ -38,7 +38,7 @@ On macOS, grant the Python launcher the necessary Accessibility/Input Monitoring
 5. Select **Discover tools** and click each tool's Access cell to cycle Off / Local / Web.
 6. Choose a global shortcut and export directory, then save.
 
-The default shortcut is **Ctrl+Alt+F**. Examples include `Ctrl+Shift+Space`, `Cmd+Shift+K` and `Off`. With Off, launch the script manually or via a desktop shortcut; Esc exits the application.
+The default shortcut is **Ctrl+Alt+F**. Examples include `Ctrl+Shift+Space`, `Cmd+Shift+K` and `Off`. With Off, launch the script manually or via a desktop shortcut; Esc cancels and clears the conversation but leaves the window visible.
 
 Settings are stored in `settings.json` beside the script. Set API keys in environment variables, not in files you share.
 
@@ -73,7 +73,7 @@ Useful examples include [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) 
 
 ## Everyday use
 
-- Enter to ask; Esc to dismiss and forget. The close button quits.
+- Enter to ask; Esc to cancel, forget and dismiss when a global shortcut is active (otherwise the window stays visible). Quit, Ctrl+Q (Cmd+Q on macOS), or the window close command exits Jeebs.
 - Drag the heading/robot to move the overlay; drag the bottom-right handle to resize.
 - PP/TG show prompt-processing and generation speeds when reported by the endpoint; CTX shows reported context usage/capacity where available.
 - Copy answer copies the latest response. Export chat saves the complete visible conversation to a timestamped UTF-8 Markdown file and opens its destination folder. The default directory is `exports/`.

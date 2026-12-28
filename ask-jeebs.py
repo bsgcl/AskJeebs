@@ -670,8 +670,10 @@ class App:
         self.raw_answer=""; self.preview=""; self.stats=[]; self.started=None; self.turn_open=False; self.capacity=None
         self.events=queue.Queue();self.history=[];self.chat_turns=[];self.job=0;self.busy=False;self.stop=CancelJob()
         self.tick=0;self.phrase=random.choice(PHRASES);self.settings_open=False
-        self.root.protocol("WM_DELETE_WINDOW",self.dismiss)
+        self.root.protocol("WM_DELETE_WINDOW",self.quit)
         self.root.bind("<Escape>",lambda e:self.dismiss())
+        self.root.bind("<Control-q>",lambda e:self.quit())
+        if sys.platform=="darwin":self.root.bind("<Command-q>",lambda e:self.quit())
         # A single borderless canvas. The speech balloon and its tail are drawn
         # behind real Tk widgets, so text selection, scrolling and keyboard input work.
         self.canvas=tk.Canvas(self.root,bg=self.backdrop,highlightthickness=0,bd=0)
@@ -689,7 +691,7 @@ class App:
         bar=tk.Frame(self.panel,bg=PANEL);bar.pack(fill="x",pady=(2,4))
         heading=tk.Label(bar,text="Ask Jeebs",bg=PANEL,fg=FG,font=(self.title_font,16,"bold"))
         heading.pack(side="left")
-        tk.Button(bar,text="×",command=self.quit,bg=PANEL,fg=MUTED,activebackground=INPUT_BG,activeforeground=FG,relief="flat",bd=0,font=(self.ui_font,16),padx=6).pack(side="right")
+        tk.Button(bar,text="Quit",command=self.quit,bg=PANEL,fg=MUTED,activebackground=INPUT_BG,activeforeground=FG,relief="flat",bd=0,font=(self.ui_font,16),padx=6).pack(side="right")
         tk.Button(bar,text="Settings",command=self.settings,bg=PANEL,fg=MUTED,activebackground=INPUT_BG,activeforeground=FG,relief="flat",bd=0,padx=8,font=(self.ui_font,9)).pack(side="right")
         row=tk.Frame(self.panel,bg=PANEL);row.pack(fill="x",pady=(2,4))
         self.status=tk.Label(row,text="Awaiting orders.",bg=PANEL,fg=AMBER,font=(self.mono,9),anchor="w",wraplength=0)
@@ -952,7 +954,7 @@ class App:
         self.specific_tools=[];self.set_scope("Local");self.set_scope_enabled(True)
         self.status.configure(text="Awaiting orders."); self.metrics.configure(text="PP —   TG —\nCTX —");self.stats=[];self.started=None
         if self.hotkey:self.root.withdraw()
-        else:self.quit()
+        else:self.input.focus_set()
     def quit(self):
         self.stop.set();self.swap_shortcut(None);self.root.destroy()
     def copy(self):
