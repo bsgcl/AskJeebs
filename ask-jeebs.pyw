@@ -45,7 +45,7 @@ def query_context(cfg, conversion=False):
     if currency:lines.append("Preferred currency: "+currency_code(currency)+".")
     lines.append("Preserve the source price, currency and market. A bare $ is ambiguous; never assume it is the preferred currency. Verify the source currency and local market before claiming a local price. A converted foreign price is not a local retail price; taxes, shipping and fees may differ.")
     if conversion:
-        lines.append("For currency conversions or current exchange rates, prefer AskJeebs__convert_currency over web search. Respect the explicitly requested source and destination currencies, even if they differ from the preferred currency. Use amount 1 for an exchange-rate query. When a relevant foreign price has a verified currency and no other destination is requested, convert to the preferred currency automatically. Preserve the original amount and cite the Frankfurter rate date. Do not convert ambiguous prices or invent rates.")
+        lines.append("For currency conversions or current exchange rates, prefer AskJeebs__convert_currency over web search. Respect the explicitly requested source and destination currencies, even if they differ from the preferred currency. Use amount 1 for an exchange-rate query. When a relevant foreign price has a verified currency and no other destination is requested, convert to the preferred currency automatically. Preserve the original amount and cite the Frankfurter rate date. Never calculate or state a converted price or exchange rate without a successful currency tool result in this turn. If you omit a conversion, the app will add a verified equivalent. Do not convert ambiguous prices or invent rates.")
     else:
         lines.append("Do not invent current exchange rates or silently relabel foreign prices.")
     return "\n"+"\n".join(lines)
@@ -444,6 +444,54 @@ def convert_currency(t,args):
     return {"original":str(amount),"source_currency":source,"converted":str(converted),"target_currency":target,
             "rate":str(rate),"rate_date":date,"source":url,"note":"Approximate reference-rate equivalent; not a local retail quote. Excludes taxes, shipping and fees."}
 
+# Only explicit currency labels qualify. Never infer a currency from a bare $ or yen sign.
+FX_CODES=frozenset("AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG".split())
+FX_LABELS={"US$":"USD","AU$":"AUD","A$":"AUD","CA$":"CAD","C$":"CAD","NZ$":"NZD","HK$":"HKD","SG$":"SGD","S$":"SGD","R$":"BRL","\u20ac":"EUR"}
+FX_TOKEN="(?:"+"|".join(sorted((re.escape(c) for c in FX_CODES|FX_LABELS.keys()),key=len,reverse=True))+")"
+FX_NUMBER=r"(?:[0-9]{1,3}(?:[,\u00a0\u202f ][0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
+FX_PRICE=re.compile(r"(?<![\w.,])(?:(?P<before>"+FX_TOKEN+r")\s*)?\$?(?P<amount>"+FX_NUMBER+r")(?![\w]|[.,][0-9])(?:\s*(?P<after>"+FX_TOKEN+r")(?!\w))?")
+def explicit_prices(text,target):
+    # Ignore Markdown emphasis, URLs and code; preserve the original answer itself.
+    clean=re.sub(r"https?://[^\s)]+|\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60]*\x60"," ",text)
+    clean=clean.replace("**","").replace("__","")
+    found={}
+    for match in FX_PRICE.finditer(clean):
+        before,after=match.group("before","after")
+        before=FX_LABELS.get(before,before);after=FX_LABELS.get(after,after)
+        if before and after and before!=after:continue
+        source=before or after
+        if not source or source==target:continue
+        amount=Decimal(re.sub(r"[,\s]","",match.group("amount")))
+        if amount>Decimal("1e18"):continue
+        # A rate equation (1 USD = ...) is not an additional purchase price.
+        if amount==1 and re.match(r"\s*(?:=|\u2248|~|(?:is|equals)\b\s+(?=[0-9$]|[A-Z]{3}\s+[0-9]))",clean[match.end():],re.I):continue
+        found.setdefault((source,amount),None)
+        if len(found)>=5:break
+    return list(found)
+
+def append_reference_conversions(text,t,emit,stop):
+    target=t["target"]
+    # Prefer answer prose to incidental prices in source citations.
+    body=re.sub(r"(?im)^\s*(?:\*\*)?sources?\s*:\s*[^\n]*","",text)
+    prices=explicit_prices(body,target) or explicit_prices(text,target)
+    if not prices:return text
+    lines=[];rates={}
+    emit("stage","Consulting Frankfurter")
+    for source,amount in prices:
+        stop.check()
+        try:
+            if source not in rates:
+                rates[source]=convert_currency(t,{"source_currency":source,"amount":1})
+            data=rates[source]
+            converted=(amount*Decimal(data["rate"])).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+            lines.append(f"- {source} {amount:,.{max(0,-amount.as_tuple().exponent)}f} \u2248 {target} {converted:,.2f} ([rate {data['rate']}, {data['rate_date']}]({data['source']}))")
+        except InterruptedError:raise
+        except Exception:
+            stop.check()
+            rates[source]=None
+    if not lines:return text+"\n\nFrankfurter conversion unavailable; original currency retained."
+    return text+"\n\n**Reference currency conversion (Frankfurter)**\n"+"\n".join(lines)+"\n\nApproximate equivalents only; not local retail prices. Excludes taxes, shipping and fees."+("\nSome conversions unavailable." if len(lines)<len(prices) else "")
+
 def discover(cfg, refresh=False):
     tools=[]; clients=[]
     if cfg.get("proxy_cli"):
@@ -617,9 +665,13 @@ def answer_impl(cfg,history,emit,stop,approve):
     allowed=[key for key in (cfg.get("selected") or []) if selection(cfg,{"key":key})]
     scoped={**cfg,"mcp_servers":[s for s in cfg.get("mcp_servers",[])
                                  if any(k.startswith(s["name"]+":") for k in allowed)]}
+    automatic_fx=None; used_fx=False
     def finish(text):
         stop.check()
         text=text or "(No answer returned.)"
+        if automatic_fx and not used_fx and not re.search(r"\b(?:do not|don.t|no|without)\s+(?:currency\s+)?convert(?:s|ed|ing|ion|ions)?\b",(history[-1]["content"] if history else ""),re.I):
+            text=append_reference_conversions(text,automatic_fx,emit,stop)
+        stop.check()
         emit("context",history+[{"role":"assistant","content":text}])
         return text
     if scope=="No tools":
@@ -635,6 +687,7 @@ def answer_impl(cfg,history,emit,stop,approve):
     try:
         chosen=[t for t in tools if selection(cfg,t)]
         if not chosen:return finish(f"No connected {scope} tools. Check Settings or choose another scope.")
+        automatic_fx=next((t for t in chosen if t.get("builtin_fx")),None)
         lookup,spec=schemas(chosen)
         model=model_id(cfg)
         emit("capacity",context_capacity(cfg,model))
@@ -681,6 +734,7 @@ def answer_impl(cfg,history,emit,stop,approve):
                         fresh+=1
                         emit("stage","Consulting "+t["server"]+" / "+t["name"])
                         result=invoke(t,args)
+                        if t.get("builtin_fx"):used_fx=True
                         if stop.is_set():raise InterruptedError()
                         out=tool_text(result)
                         if t["name"]=="wiki_search":
@@ -762,8 +816,14 @@ class App:
         self.output.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right",fill="y");self.output.pack(side="left",fill="both",expand=True)
         self.entry_row=tk.Frame(self.panel,bg=INPUT_BG);self.entry_row.pack(fill="x",pady=(4,0))
-        self.input=tk.Entry(self.entry_row,bg=INPUT_BG,fg=FG,insertbackground=FG,relief="flat",font=(self.ui_font,14),selectbackground="#705333",selectforeground=FG)
-        self.input.pack(side="left",fill="x",expand=True,padx=(10,3),ipady=8);self.input.bind("<Return>",self.ask)
+        self.input=tk.Text(self.entry_row,bg=INPUT_BG,fg=FG,insertbackground=FG,relief="flat",font=(self.ui_font,14),selectbackground="#705333",selectforeground=FG,height=1,width=1,wrap="word",highlightthickness=0,undo=True)
+        self.input.pack(side="left",fill="x",expand=True,padx=(10,3),ipady=8)
+        self.input.bind("<Return>",self.submit_input)
+        self.input.bind("<Shift-Return>",self.newline_input)
+        self.input.bind("<KP_Enter>",self.submit_input)
+        self.input.bind("<Shift-KP_Enter>",self.newline_input)
+        self.input.bind("<<Modified>>",self.input_modified)
+        self.input.bind("<Configure>",self.resize_input,add="+")
         tk.Button(self.entry_row,text="↵",command=self.ask,bg=INPUT_BG,fg=AMBER,activebackground=PANEL,activeforeground=FG,relief="flat",bd=0,font=(self.ui_font,15),padx=9).pack(side="right")
         self.scope=tk.StringVar(master=self.root,value="Local")
         self.specific_tools=[]
@@ -776,7 +836,8 @@ class App:
         self.scope_menu.add_command(label="Specific tools…",command=self.choose_specific)
         self.scope_menu.add_command(label="No tools",command=lambda:self.set_scope("No tools"))
         self.scope_button.configure(menu=self.scope_menu);self.scope_button.pack(side="right",padx=2)
-        self.input.bind("<Control-a>",lambda e:(self.input.select_range(0,"end"),"break")[1])
+        self.input.bind("<Control-a>",self.select_input)
+        if sys.platform=="darwin":self.input.bind("<Command-a>",self.select_input)
         foot=tk.Frame(self.panel,bg=PANEL);foot.pack(fill="x",pady=(3,0))
         tk.Label(foot,text="Enter: ask  ·  Esc: forget",bg=PANEL,fg=MUTED,font=(self.ui_font,9)).pack(side="left")
         grip=tk.Label(foot,text="◢",bg=PANEL,fg=MUTED,font=(self.ui_font,10),padx=3)
@@ -1004,7 +1065,7 @@ class App:
         self.root.lift();self.input.focus_force()
     def dismiss(self):
         if self.settings_open:return
-        self.stop.set();self.job+=1;self.busy=False;self.history=[];self.input.delete(0,"end");self.clear_transcript()
+        self.stop.set();self.job+=1;self.busy=False;self.history=[];self.clear_input();self.clear_transcript()
         self.specific_tools=[];self.set_scope("Local");self.set_scope_enabled(True)
         self.status.configure(text="Awaiting orders."); self.metrics.configure(text="PP —   TG —\nCTX —");self.stats=[];self.started=None
         if self.hotkey:self.root.withdraw()
@@ -1152,11 +1213,38 @@ class App:
         tk.Button(row,text="Cancel",command=close,bg=PANEL,fg=FG,relief="flat",padx=8).pack(side="right",padx=5)
         win.protocol("WM_DELETE_WINDOW",close);win.bind("<Escape>",lambda e:close())
         lb.focus_set()
+    def submit_input(self,event=None):
+        self.ask()
+        return "break"
+    def newline_input(self,event=None):
+        if self.input.tag_ranges("sel"):self.input.delete("sel.first","sel.last")
+        self.input.insert("insert","\n");self.input.see("insert")
+        self.resize_input()
+        return "break"
+    def select_input(self,event=None):
+        self.input.tag_add("sel","1.0","end-1c")
+        self.input.mark_set("insert","end-1c")
+        return "break"
+    def input_modified(self,event=None):
+        if self.input.edit_modified():
+            self.input.edit_modified(False)
+            self.resize_input()
+    def resize_input(self,event=None):
+        logical=int(self.input.index("end-1c").split(".")[0])
+        count=self.input.count("1.0","end-1c","displaylines")
+        height=max(1,min(4,max(logical,(count[0]+1) if count else 1)))
+        if int(self.input.cget("height"))!=height:
+            self.input.configure(height=height)
+            self.schedule_fit()
+        self.input.see("insert")
+    def clear_input(self):
+        self.input.delete("1.0","end");self.input.edit_reset()
+        self.resize_input()
     def ask(self,event=None):
         if self.busy:return
-        q=self.input.get().strip()
+        q=self.input.get("1.0","end-1c").strip()
         if not q:return
-        self.input.delete(0,"end");self.begin_turn(q);self.history.append({"role":"user","content":q})
+        self.clear_input();self.begin_turn(q);self.history.append({"role":"user","content":q})
         self.busy=True;self.set_scope_enabled(False);self.job+=1;job=self.job;self.stop=CancelJob();stop=self.stop
         self.stats=[];self.capacity=None;self.started=time.monotonic();self.show_metrics()
         self.phrase=random.choice(PHRASES);self.stage=""; cfg={**self.cfg,"scope":self.scope.get(),"specific_tools":self.specific_tools[:]};hist=visible_history(self.history)
