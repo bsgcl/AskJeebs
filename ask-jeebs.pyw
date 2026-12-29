@@ -670,6 +670,23 @@ def direct_result(out):
     if len(title)>120 or "\n" in title or len(body)>48000:return None
     return "**Direct tool result: "+title+"**\n\n"+body
 
+def toggle_passthrough(cfg,key):
+    updated=dict(cfg)
+    keys=set(cfg.get("passthrough_tools") or [])
+    if key in keys:keys.remove(key)
+    else:keys.add(key)
+    updated["passthrough_tools"]=sorted(keys)
+    save(updated)
+    cfg["passthrough_tools"]=updated["passthrough_tools"]
+    return key in keys
+
+def selected_direct_result(cfg,t,out):
+    block=direct_result(out)
+    if block:return block
+    if t["key"] in (cfg.get("passthrough_tools") or []):
+        return "**Direct tool result: "+t["key"]+"**\n\n"+out
+    return None
+
 def wiki_types(out):
     """Only trust explicit slug/type pairs returned by wiki_search."""
     try:rows=json.loads(out)
@@ -776,7 +793,7 @@ def answer_impl(cfg,history,emit,stop,approve):
                         if t.get("builtin_fx"):used_fx=True
                         if stop.is_set():raise InterruptedError()
                         out=tool_text(result)
-                        block=direct_result(out)
+                        block=selected_direct_result(cfg,t,out)
                         if block and block not in direct_blocks:
                             direct_blocks.append(block)
                             out="A direct result will be displayed automatically. Do not repeat or reinterpret its facts. Provide brief context only.\n"+out
@@ -1247,26 +1264,32 @@ class App:
         if not keys:
             messagebox.showinfo("Specific tools","Enable and categorise tools in Settings first.",parent=self.root);return
         self.settings_open=True
-        win=tk.Toplevel(self.root);win.title("Select specific tools");win.configure(bg=BG);win.geometry("650x420")
+        win=tk.Toplevel(self.root);win.title("Select specific tools");win.configure(bg=BG);win.geometry("760x420")
         win.transient(self.root);win.attributes("-topmost",self.cfg.get("always_on_top",True));win.grab_set()
-        tk.Label(win,text="Select only the tools you want to give Jeebs.",bg=BG,fg=MUTED,anchor="w").pack(fill="x",padx=12,pady=10)
+        tk.Label(win,text="Select tools for this query. Pass-through preferences save immediately.",bg=BG,fg=MUTED,anchor="w").pack(fill="x",padx=12,pady=10)
         body=tk.Frame(win,bg=BG);body.pack(fill="both",expand=True,padx=12)
         style=ttk.Style(win)
         style.configure("Bang.Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=25)
         style.configure("Bang.Treeview.Heading",background=BG,foreground=FG)
         style.map("Bang.Treeview",background=[("selected","#60472f")],foreground=[("selected",FG)])
-        lb=ttk.Treeview(body,columns=("shortcut","category","tool"),show="headings",selectmode="extended",style="Bang.Treeview")
-        for col,label,width in (("shortcut","Shortcut",70),("category","Scope",65),("tool","Tool",365)):
+        lb=ttk.Treeview(body,columns=("shortcut","category","tool","passthrough"),show="headings",selectmode="extended",style="Bang.Treeview")
+        for col,label,width in (("shortcut","Shortcut",70),("category","Scope",65),("tool","Tool",365),("passthrough","Pass-through",105)):
             lb.heading(col,text=label)
             lb.column(col,width=width,minwidth=width if col!="tool" else 150,stretch=col=="tool",anchor="center" if col!="tool" else "w")
         sb=ttk.Scrollbar(body,orient="vertical",command=lb.yview);lb.configure(yscrollcommand=sb.set)
         sb.pack(side="right",fill="y");lb.pack(side="left",fill="both",expand=True)
         for i,key in enumerate(keys):
-            lb.insert("","end",iid=str(i),values=("!!"+str(self.cfg["tool_bangs"][key]),self.cfg["tool_categories"][key],key))
+            lb.insert("","end",iid=str(i),values=("!!"+str(self.cfg["tool_bangs"][key]),self.cfg["tool_categories"][key],key,"\u2611" if key in (self.cfg.get("passthrough_tools") or []) else "\u2610"))
             if key in self.specific_tools:lb.selection_add(str(i))
         def toggle_row(event):
             item=lb.identify_row(event.y)
             if item:
+                if lb.identify_column(event.x)=="#4":
+                    try:
+                        enabled=toggle_passthrough(self.cfg,keys[int(item)])
+                        lb.set(item,"passthrough","\u2611" if enabled else "\u2610")
+                    except Exception as e:messagebox.showerror("Pass-through",str(e),parent=win)
+                    return "break"
                 if item in lb.selection():lb.selection_remove(item)
                 else:lb.selection_add(item)
                 lb.focus(item)
@@ -1369,7 +1392,7 @@ class App:
     def settings(self):
         if self.settings_open or self.busy:return
         self.settings_open=True
-        win=tk.Toplevel(self.root);win.title("Ask Jeebs · Settings");win.configure(bg=BG);win.geometry("650x675");win.attributes("-topmost",self.cfg.get("always_on_top",True))
+        win=tk.Toplevel(self.root);win.title("Ask Jeebs · Settings");win.configure(bg=BG);win.geometry("750x675");win.attributes("-topmost",self.cfg.get("always_on_top",True))
         win.transient(self.root);win.grab_set()
         fields={}
         for key,label in [("base_url","OpenAI-compatible API base URL"),("model","Model (blank = first listed)"),("api_key_env","API key environment variable"),("proxy_cli","MCPProxy executable (optional)")]:
@@ -1400,26 +1423,35 @@ class App:
         tk.Button(export_row,text="Browse…",command=choose_export_folder,bg=PANEL,fg=FG,relief="flat",padx=8).pack(side="right",padx=(6,0))
         tk.Label(win,text="Direct MCP servers (JSON: name + url, or name + command / args)",bg=BG,fg=MUTED).pack(anchor="w",padx=15,pady=(8,0))
         raw=tk.Text(win,height=3,bg=PANEL,fg=FG,insertbackground=FG,relief="flat");raw.insert("1.0",json.dumps(self.cfg.get("mcp_servers",[]),indent=1));raw.pack(fill="x",padx=15);self.clipboard_menu(raw)
-        tk.Label(win,text="Click Access to cycle Off / Local / Web. Frankfurter: Off / Web. [ask] requires approval.",bg=BG,fg=MUTED).pack(anchor="w",padx=15,pady=(8,0))
+        tk.Label(win,text="Click Access to cycle Off / Local / Web. Click Pass-through to toggle raw results. [ask] requires approval.",bg=BG,fg=MUTED).pack(anchor="w",padx=15,pady=(8,0))
         style=ttk.Style(win)
         style.configure("Jeebs.Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=25)
         style.configure("Jeebs.Treeview.Heading",background=BG,foreground=FG)
         style.map("Jeebs.Treeview",background=[("selected","#60472f")])
         tool_frame=tk.Frame(win,bg=BG);tool_frame.pack(fill="both",expand=True,padx=15,pady=3)
-        tree=ttk.Treeview(tool_frame,columns=("tool","access"),show="headings",style="Jeebs.Treeview",selectmode="browse")
-        tree.heading("tool",text="Tool");tree.heading("access",text="Access")
+        tree=ttk.Treeview(tool_frame,columns=("tool","access","passthrough"),show="headings",style="Jeebs.Treeview",selectmode="browse")
+        tree.heading("tool",text="Tool");tree.heading("access",text="Access");tree.heading("passthrough",text="Pass-through")
         tree.column("tool",width=450,minwidth=180);tree.column("access",width=105,minwidth=90,stretch=False,anchor="center")
+        tree.column("passthrough",width=105,minwidth=90,stretch=False,anchor="center")
         tool_scroll=ttk.Scrollbar(tool_frame,orient="vertical",command=tree.yview)
         tree.configure(yscrollcommand=tool_scroll.set);tool_scroll.pack(side="right",fill="y");tree.pack(side="left",fill="both",expand=True)
         enabled=set(self.cfg.get("selected") or [])
         groups=dict(self.cfg.get("tool_categories") or {})
+        passthrough=set(self.cfg.get("passthrough_tools") or [])
         def access(key):
             if key not in enabled:return "Off"
             return groups.get(key) if groups.get(key) in ("Local","Web") else "Unassigned"
         def cycle_access(event):
-            if tree.identify_region(event.x,event.y)!="cell" or tree.identify_column(event.x)!="#2":return
+            if tree.identify_region(event.x,event.y)!="cell":return
+            col=tree.identify_column(event.x)
             key=tree.identify_row(event.y)
             if not key:return
+            if col=="#3":
+                if key in passthrough:passthrough.remove(key)
+                else:passthrough.add(key)
+                tree.set(key,"passthrough","On" if key in passthrough else "Off")
+                return "break"
+            if col!="#2":return
             next_access=("Off" if access(key)=="Web" else "Web") if key==FX_KEY else {"Off":"Local","Unassigned":"Local","Local":"Web","Web":"Off"}[access(key)]
             if next_access=="Off":enabled.discard(key);groups.pop(key,None)
             else:enabled.add(key);groups[key]=next_access
@@ -1436,9 +1468,10 @@ class App:
             if not isinstance(cfg["mcp_servers"],list):raise ValueError("MCP servers must be a JSON list")
             cfg["selected"]=sorted(enabled)
             cfg["tool_categories"]=dict(groups)
+            cfg["passthrough_tools"]=sorted(passthrough)
             return cfg
         def settings_state():
-            return ({k:e.get() for k,e in fields.items()},always_on_top.get(),raw.get("1.0","end"),set(enabled),dict(groups))
+            return ({k:e.get() for k,e in fields.items()},always_on_top.get(),raw.get("1.0","end"),set(enabled),dict(groups),set(passthrough))
         initial_state=settings_state()
         result=queue.Queue()
         refresh=tk.Button(win,text="Discover tools",bg=PANEL,fg=FG,relief="flat")
@@ -1461,7 +1494,7 @@ class App:
                     tree.delete(*tree.get_children())
                     for t in ts:
                         key=t["key"]
-                        if not tree.exists(key):tree.insert("","end",iid=key,values=(key+("" if t["trusted"] else "  [ask]"),access(key)))
+                        if not tree.exists(key):tree.insert("","end",iid=key,values=(key+("" if t["trusted"] else "  [ask]"),access(key),"On" if key in passthrough else "Off"))
                 info.configure(text=err or f"{len(ts)} read tools found")
             win.after(100,check)
         refresh.configure(command=discover_click)
