@@ -5,6 +5,7 @@ Optional: pip install pynput for global shortcuts on supported non-Windows deskt
 Settings stay beside the script. Conversation history stays in memory only.
 """
 import ctypes, http.client, json, os, pathlib, queue, random, re, shutil, socket, subprocess, sys, threading, time
+import webbrowser
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, font as tkfont
 from datetime import datetime
@@ -540,6 +541,30 @@ def selection(cfg, t):
     if mode=="Specific":return key in (cfg.get("specific_tools") or [])
     return mode=="Both" or mode==category
 
+def bang_keys(cfg):
+    return sorted(k for k in (cfg.get("selected") or []) if selection({**cfg,"scope":"Both"},{"key":k}))
+
+def sync_bangs(cfg):
+    old=cfg.get("tool_bangs") or {}
+    mapping=dict(old)
+    n=max(mapping.values(),default=0)
+    for key in bang_keys(cfg):
+        if key not in mapping:
+            n+=1;mapping[key]=n
+    if mapping!=old:
+        cfg["tool_bangs"]=mapping
+        return True
+    return False
+
+def parse_bang(cfg,q):
+    m=re.match(r"^!!(\d+)(?:\s+|$)",q)
+    if not m:return None,q
+    key=next((k for k,n in (cfg.get("tool_bangs") or {}).items() if n==int(m[1])),None)
+    if key not in bang_keys(cfg):raise ValueError("Shortcut unavailable: !!"+m[1])
+    prompt=q[m.end():].strip()
+    if not prompt:raise ValueError("Enter a question after the shortcut.")
+    return key,prompt
+
 def visible_history(history):
     return [{"role":m["role"],"content":m["content"]} for m in history
             if m.get("role") in ("user","assistant") and isinstance(m.get("content"),str)
@@ -564,7 +589,7 @@ def schemas(tools):
 
 def completion(cfg,model,messages,spec,emit,stop):
     body={"model":model,"messages":messages,"stream":True,"stream_options":{"include_usage":True}}
-    if spec:body.update(tools=spec,tool_choice="auto")
+    if spec:body.update(tools=spec,tool_choice="required" if cfg.get("force_tool") else "auto")
     content=""; tc={}; usage={}; timings={}; first=None; last=None; visible_first=None; visible_last=None; visible_events=0
     started=time.monotonic()
     url=cfg["base_url"].rstrip("/")+"/chat/completions"
@@ -635,6 +660,16 @@ def tool_text(result):
         return "Tool error: "+out if result.get("isError") else out
     return json.dumps(result,ensure_ascii=False)
 
+def direct_result(out):
+    """Accept only explicit opt-in data from an actual tool response."""
+    try: obj=json.loads(out)
+    except (ValueError,TypeError): return None
+    if not isinstance(obj,dict) or obj.get("display_verbatim") is not True:return None
+    title=obj.get("display_title"); body=obj.get("display_markdown")
+    if not isinstance(title,str) or not isinstance(body,str) or not body.strip():return None
+    if len(title)>120 or "\n" in title or len(body)>48000:return None
+    return "**Direct tool result: "+title+"**\n\n"+body
+
 def wiki_types(out):
     """Only trust explicit slug/type pairs returned by wiki_search."""
     try:rows=json.loads(out)
@@ -665,13 +700,14 @@ def answer_impl(cfg,history,emit,stop,approve):
     allowed=[key for key in (cfg.get("selected") or []) if selection(cfg,{"key":key})]
     scoped={**cfg,"mcp_servers":[s for s in cfg.get("mcp_servers",[])
                                  if any(k.startswith(s["name"]+":") for k in allowed)]}
-    automatic_fx=None; used_fx=False
+    automatic_fx=None; used_fx=False; direct_blocks=[]
     def finish(text):
         stop.check()
         text=text or "(No answer returned.)"
         if automatic_fx and not used_fx and not re.search(r"\b(?:do not|don.t|no|without)\s+(?:currency\s+)?convert(?:s|ed|ing|ion|ions)?\b",(history[-1]["content"] if history else ""),re.I):
             text=append_reference_conversions(text,automatic_fx,emit,stop)
         stop.check()
+        if direct_blocks:text=text+"\n\n"+"\n\n---\n\n".join(direct_blocks)
         emit("context",history+[{"role":"assistant","content":text}])
         return text
     if scope=="No tools":
@@ -698,12 +734,14 @@ def answer_impl(cfg,history,emit,stop,approve):
             msgs[0]["content"]+=" Use only the enabled local retrieval tools for information requests; do not assume external research occurred."
         else:
             msgs[0]["content"]+=" Use the relevant enabled local or web retrieval tools; cite sources and distinguish historical records from external evidence."
-        seen=set(); categories={}; budget=max(0,int(cfg.get("max_rounds",6)))
+        seen=set(); categories={}; bang=cfg.get("bang_tool"); called=False; budget=max(1 if bang else 0,int(cfg.get("max_rounds",6)))
         for _ in range(budget):
             if stop.is_set():raise InterruptedError()
             emit("stage","Engaging both neurons")
-            m=completion(cfg,model,msgs,spec,emit,stop)
-            if not m.get("tool_calls"):return finish(m.get("content"))
+            m=completion({**cfg,"force_tool":bool(bang and not called)},model,msgs,spec,emit,stop)
+            if not m.get("tool_calls"):
+                if bang and not called:return finish("Selected tool was not called. No verified result.")
+                return finish(m.get("content"))
             msgs.append(m);emit("preview","")
             fresh=0
             for call in m["tool_calls"]:
@@ -734,9 +772,14 @@ def answer_impl(cfg,history,emit,stop,approve):
                         fresh+=1
                         emit("stage","Consulting "+t["server"]+" / "+t["name"])
                         result=invoke(t,args)
+                        called=True
                         if t.get("builtin_fx"):used_fx=True
                         if stop.is_set():raise InterruptedError()
                         out=tool_text(result)
+                        block=direct_result(out)
+                        if block and block not in direct_blocks:
+                            direct_blocks.append(block)
+                            out="A direct result will be displayed automatically. Do not repeat or reinterpret its facts. Provide brief context only.\n"+out
                         if t["name"]=="wiki_search":
                             for slug,types in wiki_types(out).items():
                                 categories.setdefault((t["server"],slug),set()).update(types)
@@ -746,6 +789,7 @@ def answer_impl(cfg,history,emit,stop,approve):
                 except Exception as exc:out="Tool error: "+str(exc)
                 msgs.append({"role":"tool","tool_call_id":call["id"],"content":out})
             if not fresh:break
+        if bang and not called:return finish("Selected tool did not return a result.")
         # Reserve one final inference pass with no tools. Do not discard gathered evidence.
         if stop.is_set():raise InterruptedError()
         emit("stage","Answering from available evidence")
@@ -759,7 +803,7 @@ def answer_impl(cfg,history,emit,stop,approve):
 
 class App:
     def __init__(self):
-        self.cfg=load(); self.root=tk.Tk(); self.root.title("Ask Jeebs")
+        self.cfg=load(); sync_bangs(self.cfg) and save(self.cfg); self.root=tk.Tk(); self.root.title("Ask Jeebs")
         self.root.overrideredirect(True)
         self.root.attributes("-topmost",self.cfg.get("always_on_top",True))
         self.backdrop=BG
@@ -1146,6 +1190,18 @@ class App:
             if heading:w.insert("end",heading[1]+"\n","heading");continue
             bullet=re.match(r"^(\s*)[-*]\s+(.*)$",line)
             if bullet:line="  "*min(len(bullet[1])//2,3)+"• "+bullet[2]
+            links=re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
+            pos=0
+            for match in links.finditer(line):
+                w.insert("end",line[pos:match.start()])
+                tag="url_"+str(len(w.tag_names()))
+                w.insert("end",match[1],tag)
+                w.tag_configure(tag,foreground="#70baff",underline=True)
+                w.tag_bind(tag,"<Button-1>",lambda e,url=match[2]:webbrowser.open(url))
+                pos=match.end()
+            if pos:
+                w.insert("end",line[pos:]+"\n")
+                continue
             for part in pattern.split(line):
                 tag=""
                 if part.startswith("**") and part.endswith("**") and len(part)>4:part=part[2:-2];tag="bold"
@@ -1186,26 +1242,41 @@ class App:
         self.scope_button.configure(state="normal" if enabled else "disabled")
     def choose_specific(self):
         if self.busy or self.settings_open:return
-        keys=sorted(k for k in (self.cfg.get("selected") or [])
-                    if (self.cfg.get("tool_categories") or {}).get(k) in ("Local","Web"))
+        if sync_bangs(self.cfg):save(self.cfg)
+        keys=bang_keys(self.cfg)
         if not keys:
             messagebox.showinfo("Specific tools","Enable and categorise tools in Settings first.",parent=self.root);return
         self.settings_open=True
-        win=tk.Toplevel(self.root);win.title("Select specific tools");win.configure(bg=BG);win.geometry("530x330")
+        win=tk.Toplevel(self.root);win.title("Select specific tools");win.configure(bg=BG);win.geometry("650x420")
         win.transient(self.root);win.attributes("-topmost",self.cfg.get("always_on_top",True));win.grab_set()
         tk.Label(win,text="Select only the tools you want to give Jeebs.",bg=BG,fg=MUTED,anchor="w").pack(fill="x",padx=12,pady=10)
         body=tk.Frame(win,bg=BG);body.pack(fill="both",expand=True,padx=12)
-        lb=tk.Listbox(body,selectmode="multiple",exportselection=False,bg=PANEL,fg=FG,selectbackground="#60472f",relief="flat")
+        style=ttk.Style(win)
+        style.configure("Bang.Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=25)
+        style.configure("Bang.Treeview.Heading",background=BG,foreground=FG)
+        style.map("Bang.Treeview",background=[("selected","#60472f")],foreground=[("selected",FG)])
+        lb=ttk.Treeview(body,columns=("shortcut","category","tool"),show="headings",selectmode="extended",style="Bang.Treeview")
+        for col,label,width in (("shortcut","Shortcut",70),("category","Scope",65),("tool","Tool",365)):
+            lb.heading(col,text=label)
+            lb.column(col,width=width,minwidth=width if col!="tool" else 150,stretch=col=="tool",anchor="center" if col!="tool" else "w")
         sb=ttk.Scrollbar(body,orient="vertical",command=lb.yview);lb.configure(yscrollcommand=sb.set)
         sb.pack(side="right",fill="y");lb.pack(side="left",fill="both",expand=True)
-        for key in keys:
-            lb.insert("end",f"[{self.cfg['tool_categories'][key]}]  {key}")
-            if key in self.specific_tools:lb.selection_set("end")
+        for i,key in enumerate(keys):
+            lb.insert("","end",iid=str(i),values=("!!"+str(self.cfg["tool_bangs"][key]),self.cfg["tool_categories"][key],key))
+            if key in self.specific_tools:lb.selection_add(str(i))
+        def toggle_row(event):
+            item=lb.identify_row(event.y)
+            if item:
+                if item in lb.selection():lb.selection_remove(item)
+                else:lb.selection_add(item)
+                lb.focus(item)
+                return "break"
+        lb.bind("<Button-1>",toggle_row)
         row=tk.Frame(win,bg=BG);row.pack(fill="x",padx=12,pady=10)
         def close():
             self.settings_open=False;win.destroy();self.input.focus_set()
         def apply():
-            choices=[keys[i] for i in lb.curselection()]
+            choices=[keys[int(i)] for i in lb.selection()]
             if not choices:
                 messagebox.showinfo("Specific tools","Select at least one tool, or use No tools.",parent=win);return
             self.specific_tools=choices;self.set_scope("Specific");close()
@@ -1244,10 +1315,15 @@ class App:
         if self.busy:return
         q=self.input.get("1.0","end-1c").strip()
         if not q:return
-        self.clear_input();self.begin_turn(q);self.history.append({"role":"user","content":q})
+        if sync_bangs(self.cfg):save(self.cfg)
+        try:bang,prompt=parse_bang(self.cfg,q)
+        except ValueError as exc:
+            messagebox.showinfo("Tool shortcut",str(exc),parent=self.root);return
+        self.clear_input();self.begin_turn(q);self.history.append({"role":"user","content":prompt})
         self.busy=True;self.set_scope_enabled(False);self.job+=1;job=self.job;self.stop=CancelJob();stop=self.stop
         self.stats=[];self.capacity=None;self.started=time.monotonic();self.show_metrics()
         self.phrase=random.choice(PHRASES);self.stage=""; cfg={**self.cfg,"scope":self.scope.get(),"specific_tools":self.specific_tools[:]};hist=visible_history(self.history)
+        if bang:cfg.update(scope="Specific",specific_tools=[bang],bang_tool=bang)
         def emit(k,v):self.events.put((k,job,v))
         def approve(t,args):
             ev=threading.Event(); box=[False]
@@ -1404,6 +1480,7 @@ class App:
                 if changed:replacement=start_shortcut(cfg["shortcut"],self.shortcut_callback)
                 save(cfg)
                 if changed:self.swap_shortcut(replacement);replacement=None
+                sync_bangs(cfg);save(cfg)
                 self.cfg=cfg
                 self.root.attributes("-topmost",cfg["always_on_top"])
                 self.specific_tools=[k for k in self.specific_tools if selection({**cfg,"scope":"Both"},{"key":k})]
