@@ -1350,7 +1350,7 @@ class App:
             tree.set(key,"access",next_access)
             return "break"
         tree.bind("<ButtonRelease-1>",cycle_access)
-        info=tk.Label(win,text="",bg=BG,fg=AMBER);info.pack(fill="x")
+        info=tk.Label(win,text="",bg=BG,fg=AMBER);info.pack(side="bottom",fill="x",before=tool_frame)
         def collect():
             cfg=dict(self.cfg);cfg.update({k:e.get().strip() for k,e in fields.items()})
             cfg["always_on_top"]=always_on_top.get()
@@ -1361,6 +1361,9 @@ class App:
             cfg["selected"]=sorted(enabled)
             cfg["tool_categories"]=dict(groups)
             return cfg
+        def settings_state():
+            return ({k:e.get() for k,e in fields.items()},always_on_top.get(),raw.get("1.0","end"),set(enabled),dict(groups))
+        initial_state=settings_state()
         result=queue.Queue()
         refresh=tk.Button(win,text="Discover tools",bg=PANEL,fg=FG,relief="flat")
         def discover_click():
@@ -1386,7 +1389,7 @@ class App:
                 info.configure(text=err or f"{len(ts)} read tools found")
             win.after(100,check)
         refresh.configure(command=discover_click)
-        bottom=tk.Frame(win,bg=BG);bottom.pack(fill="x",padx=15,pady=8)
+        bottom=tk.Frame(win,bg=BG);bottom.pack(side="bottom",fill="x",padx=15,pady=8,before=info)
         refresh.pack(in_=bottom,side="left")
         def close():
             self.settings_open=False;win.destroy();self.input.focus_set()
@@ -1411,7 +1414,12 @@ class App:
                 messagebox.showerror("Settings",str(e),parent=win)
         tk.Button(bottom,text="Save",command=apply,bg="#755535",fg=FG,relief="flat",padx=20).pack(side="right")
         tk.Button(bottom,text="Cancel",command=close,bg=PANEL,fg=FG,relief="flat").pack(side="right",padx=6)
-        win.protocol("WM_DELETE_WINDOW",close);discover_click()
+        def request_close():
+            if settings_state()==initial_state:close();return
+            choice=messagebox.askyesnocancel("Unsaved settings","Save changes before closing?",parent=win)
+            if choice is True:apply()
+            elif choice is False:close()
+        win.protocol("WM_DELETE_WINDOW",request_close);discover_click()
     def run(self):self.root.mainloop()
 
 if __name__=="__main__":
