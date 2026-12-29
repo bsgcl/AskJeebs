@@ -9,6 +9,43 @@ Summon Jeebs, ask a question, ask a follow-up if you need to, then hit Esc. The 
 ![Local knowledge base: two-turn Sifu query](assets/jeebs-demo.gif)
 
 
+## Tool shortcuts: `!!bang`
+
+Jeebs assigns persistent numerical shortcuts to enabled MCP tools. You can address a specific tool directly without changing your normal Local, Web, Both or Specific tools selection.
+
+Open **Specific tools** to see each tool's number in the **Shortcut** column. For example, if `!!3` is assigned to PubMed:
+
+```text
+!!3 Evidence for creatine improving cognition
+```
+
+For that question only, Jeebs removes the prefix, exposes the selected tool and requires the model to call it before answering. Your previous tool scope remains selected for the next question. The endpoint must support structured tool calls and `tool_choice: "required"`.
+
+Numbers are assigned to individual tools, not whole MCP servers. They are saved in `settings.json` and survive restarts or changes to the enabled tool list. Previously assigned numbers are not recycled. Disabled or unavailable tools cannot be invoked by their old shortcuts. Only numerical shortcuts such as `!!3` work; named aliases such as `!!pubmed` do not.
+
+A shortcut requires an actual tool call, but that alone does not guarantee useful evidence. MCP errors, permissions and model limitations still apply.
+
+## Direct MCP results: pass-through
+
+Small LLMs can misquote or omit retrieved facts. Jeebs can append the original tool output directly after its answer, so you can inspect the evidence yourself.
+
+There are two ways to enable it:
+
+- **Per-tool setting:** Open **Specific tools** and tick the **Pass-through** column for a tool. This preference saves immediately. When that tool runs, Jeebs appends its returned text.
+- **Tool-supplied opt-in:** An MCP result can provide these JSON fields to request a titled Markdown block automatically:
+
+```json
+{
+  "display_verbatim": true,
+  "display_title": "Name of service",
+  "display_markdown": "Content to display"
+}
+```
+
+A valid tool-supplied block needs a non-empty title and body. The title must be at most 120 characters and contain no newline. The Markdown body must be at most 48,000 characters.
+
+The model still receives the tool result and may add a brief explanation. Pass-through is an extra copy of the evidence, not a guarantee that the evidence is correct. Markdown comes from the tool, so use trusted MCP sources.
+
 ## Requirements
 
 - Python 3.10 or newer, with Tkinter (on Debian/Ubuntu, install `python3-tk`; on macOS, the Python.org installer includes Tk).
@@ -113,7 +150,23 @@ For each query, choose:
 
 The app filters available tool schemas and checks requested tool calls against the selected scope. Unannotated read tools require approval; known write/destructive tools are excluded. This is not a network sandbox: classified Local servers may still access the network, and external LLM endpoints receive the prompt.
 
-Useful examples include [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) for personal knowledge bases and web-search MCPs of your choice and [KIWIX MCP](https://github.com/OscillateLabsLLC/kiwix-mcp) for offline Wikipedia searching (ZIM files).
+### Suggested MCPs
+
+These are optional examples, not bundled dependencies. Combine whichever ones suit your setup.
+
+| MCP | Suggested scope | What it adds |
+| --- | --- | --- |
+| [MCPProxy](https://github.com/smart-mcp-proxy/mcpproxy-go) | Tool manager | Central discovery, selection and control of MCP servers and individual tools. Jeebs can also connect to MCP servers directly. |
+| [LLM Wiki MCP](https://github.com/jlnkrth/llm-wiki-mcp) | Local | Search a structured personal knowledge base. |
+| [Desktop Commander MCP](https://github.com/wonderwhy-er/DesktopCommanderMCP) | Local | Search folders and read files on your computer. |
+| [Exa MCP](https://github.com/exa-labs/exa-mcp-server) | Web | Internet search and research. Exa offers API access with a free allowance; check its current limits. |
+| [Kiwix MCP](https://github.com/OscillateLabsLLC/kiwix-mcp) | Local | Search offline Wikipedia and other ZIM archives. |
+| [PubMed MCP](https://github.com/openpharma-org/pubmed-mcp) | Web | Search biomedical and clinical literature. |
+| [RapidOCR MCP](https://github.com/21010/mcp-ocr-api) | Local | Extract text from images and screenshots without a vision LLM or cloud OCR. |
+
+The Local and Web labels **control which tools Jeebs exposes**, not whether a server can access the network. Apply network restrictions separately.
+
+For a cautious setup, use MCPProxy to disable unnecessary tools, particularly anything that writes files, executes commands or changes system state. Jeebs excludes recognisable write/destructive tools and asks for approval before invoking unannotated read tools, but name and annotation checks are not a security boundary. A tool labelled Local is not automatically safe or offline.
 
 Some examples below - 
 
