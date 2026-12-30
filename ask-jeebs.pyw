@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 
 HERE = pathlib.Path(__file__).resolve().parent
 SETTINGS = HERE / "settings.json"
+PROMPTS = HERE / "prompts.json"
 DEFAULT = dict(base_url="http://127.0.0.1:8088/v1", model="", api_key_env="OPENAI_API_KEY",
                proxy_cli="", mcp_servers=[], selected=None, max_rounds=6, export_dir="", tool_categories={}, shortcut="Ctrl+Alt+F", always_on_top=True, location="", currency="")
 FX_KEY="AskJeebs:convert_currency"
@@ -565,6 +566,22 @@ def parse_bang(cfg,q):
     if not prompt:raise ValueError("Enter a question after the shortcut.")
     return key,prompt
 
+def parse_named_bang(q):
+    m=re.match(r"^!!([A-Za-z][A-Za-z0-9_-]*)(?:\s+|$)",q)
+    if not m:return None
+    try:
+        registry=json.loads(PROMPTS.read_text(encoding="utf-8-sig"))
+    except (OSError,ValueError) as exc:
+        raise ValueError("Cannot load prompts.json. Create or repair the prompt registry.") from exc
+    if not isinstance(registry,dict) or any(not isinstance(k,str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*",k)
+            or not isinstance(v,str) or not v.strip() for k,v in registry.items()):
+        raise ValueError("Invalid prompts.json: use an object mapping bang names to non-empty prompt strings.")
+    name=m[1]
+    if name not in registry:raise ValueError("Unknown prompt shortcut: !!"+name)
+    text=q[m.end():].strip()
+    if not text:raise ValueError("Enter text after the prompt shortcut.")
+    return registry[name]+"\n\n"+text
+
 def visible_history(history):
     return [{"role":m["role"],"content":m["content"]} for m in history
             if m.get("role") in ("user","assistant") and isinstance(m.get("content"),str)
@@ -730,7 +747,7 @@ def answer_impl(cfg,history,emit,stop,approve):
     if scope=="No tools":
         if stop.is_set():raise InterruptedError()
         model=model_id(cfg);emit("capacity",context_capacity(cfg,model))
-        msgs=[{"role":"system","content":"You are Ask Jeebs. Answer concisely in Australian English using conversation context and your own knowledge. No tools are available. Never claim to have searched or verified external sources; state uncertainty."+query_context(cfg)}]+history
+        msgs=[{"role":"system","content":"You are Ask Jeebs. Answer concisely in Australian English using conversation context and your own knowledge. No tools are available. Never claim to have searched or verified external sources; state uncertainty."+query_context(cfg)}]+(history[-1:] if cfg.get("named_bang") else history)
         m=completion(cfg,model,msgs,[],emit,stop)
         if m.get("tool_calls"):return finish("No tools are enabled for this question.")
         return finish(m.get("content"))
@@ -1339,14 +1356,17 @@ class App:
         q=self.input.get("1.0","end-1c").strip()
         if not q:return
         if sync_bangs(self.cfg):save(self.cfg)
-        try:bang,prompt=parse_bang(self.cfg,q)
+        try:
+            named=parse_named_bang(q)
+            bang,prompt=(None,named) if named is not None else parse_bang(self.cfg,q)
         except ValueError as exc:
-            messagebox.showinfo("Tool shortcut",str(exc),parent=self.root);return
+            messagebox.showinfo("Shortcut",str(exc),parent=self.root);return
         self.clear_input();self.begin_turn(q);self.history.append({"role":"user","content":prompt})
         self.busy=True;self.set_scope_enabled(False);self.job+=1;job=self.job;self.stop=CancelJob();stop=self.stop
         self.stats=[];self.capacity=None;self.started=time.monotonic();self.show_metrics()
         self.phrase=random.choice(PHRASES);self.stage=""; cfg={**self.cfg,"scope":self.scope.get(),"specific_tools":self.specific_tools[:]};hist=visible_history(self.history)
-        if bang:cfg.update(scope="Specific",specific_tools=[bang],bang_tool=bang)
+        if named is not None:cfg.update(scope="No tools",named_bang=True)
+        elif bang:cfg.update(scope="Specific",specific_tools=[bang],bang_tool=bang)
         def emit(k,v):self.events.put((k,job,v))
         def approve(t,args):
             ev=threading.Event(); box=[False]

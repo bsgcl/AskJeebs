@@ -21,9 +21,38 @@ Open **Specific tools** to see each tool's number in the **Shortcut** column. Fo
 
 For that question only, Jeebs removes the prefix, exposes the selected tool and requires the model to call it before answering. Your previous tool scope remains selected for the next question. The endpoint must support structured tool calls and `tool_choice: "required"`.
 
-Numbers are assigned to individual tools, not whole MCP servers. They are saved in `settings.json` and survive restarts or changes to the enabled tool list. Previously assigned numbers are not recycled. Disabled or unavailable tools cannot be invoked by their old shortcuts. Only numerical shortcuts such as `!!3` work; named aliases such as `!!pubmed` do not.
+Numbers are assigned to individual tools, not whole MCP servers. They are saved in `settings.json` and survive restarts or changes to the enabled tool list. Previously assigned numbers are not recycled. Disabled or unavailable tools cannot be invoked by their old shortcuts. Numerical shortcuts select tools; named bangs select prompts instead, as described below.
 
 A shortcut requires an actual tool call, but that alone does not guarantee useful evidence. MCP errors, permissions and model limitations still apply.
+
+## Named prompt bangs
+
+`prompts.json`, beside `settings.json`, maps case-sensitive names to prompt strings. The bundled `!!edit` prompt edits supplied text without answering its questions or explaining changes.
+
+```text
+!!edit Heres my text, can you tidy it up?
+```
+
+Multiline text works too (Shift+Enter inserts a newline):
+
+```text
+!!edit
+Heres the first paragraph.
+
+And heres another one.
+```
+
+Registry format (this example defines a separate custom prompt):
+
+```json
+{
+  "tidy": "Correct spelling and punctuation. Return only the revised text."
+}
+```
+
+Use `!!tidy <text>` with that example. Names start with an ASCII letter and may contain letters, digits, underscores and hyphens. Values must be non-empty strings; use `\n` escapes for newlines inside JSON strings. Add entries alongside `edit` to retain the bundled prompt.
+
+The registry is read on every named invocation: edits take effect without restarting. The registered prompt is prepended to the supplied text, separated by a blank line. Named bangs use the existing **No tools** inference path with only the current input, not earlier conversation turns. The visible chat remains available for export and subsequent ordinary follow-ups. Your selected tool scope is unchanged. Missing/unreadable files, invalid JSON or registry entries, unknown names and missing input display an error without starting inference. Ordinary queries and numerical tool bangs do not require the registry.
 
 ## Direct MCP results: pass-through
 
