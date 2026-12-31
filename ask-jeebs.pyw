@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Ask Jeebs - ephemeral desktop AI search. Python 3.10+, Tkinter.
 Run python ask-jeebs.py. No third-party dependencies for HTTP or MCPProxy.
+Optional: pip install Pillow for inline !!pic images.
 Optional: pip install pynput for global shortcuts on supported non-Windows desktops.
 Settings stay beside the script. Conversation history stays in memory only.
 """
 import ctypes, http.client, json, os, pathlib, queue, random, re, shutil, socket, subprocess, sys, threading, time
 import webbrowser
+import io
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, font as tkfont
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.request import Request, urlopen, build_opener, HTTPHandler, HTTPSHandler
 from urllib.error import HTTPError
+from urllib.parse import quote
 from raw_requests import raw_arguments, validate_arguments
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -567,6 +570,42 @@ def parse_bang(cfg,q):
     if not prompt:raise ValueError("Enter a question after the shortcut.")
     return key,prompt
 
+def pollinations_pic(prompt):
+    prompt=prompt.strip()
+    if not prompt:raise ValueError("Enter an image prompt after !!pic.")
+    url="https://image.pollinations.ai/prompt/"+quote(prompt,safe="")
+    return url
+
+def fetch_pic(url,stop):
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError("Inline images require Pillow. Install it with: python -m pip install Pillow") from exc
+    JOB_CONTEXT.stop=stop
+    try:
+        with request(url,headers={"Accept":"image/*"},timeout=120) as response:
+            if not response.headers.get("Content-Type", "").lower().startswith("image/"):
+                raise ValueError("Pollinations did not return an image.")
+            data=bytearray()
+            while True:
+                stop.check()
+                chunk=response.read(65536)
+                if not chunk:break
+                data.extend(chunk)
+                if len(data)>16*1024*1024:raise ValueError("Image exceeds 16 MB.")
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width*image.height>16000000:raise ValueError("Image dimensions exceed the display limit.")
+            image.thumbnail((440,440))
+            preview=image.convert("RGB")
+        stop.check()
+        return preview
+    finally:
+        stop.release();JOB_CONTEXT.stop=None
+
+
+NAMED_BANG_HANDLERS={"pic":pollinations_pic}
+
+
 def parse_named_bang(q):
     m=re.match(r"^!!([A-Za-z][A-Za-z0-9_-]*)(?:\s+|$)",q)
     if not m:return None
@@ -866,7 +905,7 @@ class App:
         self.title_font=next((f for f in ("Bahnschrift SemiBold","Bahnschrift","Segoe UI Semibold") if f in fonts),self.ui_font)
         self.mono=next((f for f in ("Cascadia Mono","JetBrains Mono","Consolas","DejaVu Sans Mono") if f in fonts),"TkFixedFont")
         self.raw_answer=""; self.preview=""; self.stats=[]; self.started=None; self.turn_open=False; self.capacity=None
-        self.events=queue.Queue();self.history=[];self.chat_turns=[];self.job=0;self.busy=False;self.stop=CancelJob()
+        self.inline_images=[];self.events=queue.Queue();self.history=[];self.chat_turns=[];self.job=0;self.busy=False;self.stop=CancelJob()
         self.tick=0;self.phrase=random.choice(PHRASES);self.settings_open=False
         self.root.protocol("WM_DELETE_WINDOW",self.quit)
         self.root.bind("<Escape>",lambda e:self.dismiss())
@@ -1086,6 +1125,8 @@ class App:
             line_px=tkfont.Font(font=(self.ui_font,12)).metrics("linespace")+7
             base=self.panel.winfo_reqheight()-self.transcript.winfo_reqheight()
             max_rows=max(3,min(12,(bottom-top-70-base-22)//line_px))
+            if self.inline_images:
+                lines=max(lines,12)
             self.output.configure(height=min(max_rows,max(3,lines+1)))
         self.root.update_idletasks()
         height=min(bottom-top-25,max(130,self.panel.winfo_reqheight()+23))
@@ -1187,6 +1228,7 @@ class App:
     def clear_transcript(self):
         w=self.output;w.configure(state="normal");w.delete("1.0","end")
         w.configure(state="disabled")
+        self.inline_images.clear()
         self.raw_answer="";self.preview="";self.turn_open=False
         self.chat_turns.clear();self.export_button.pack_forget()
         self.transcript.pack_forget();self.schedule_fit()
@@ -1226,6 +1268,15 @@ class App:
             w.see("answer_start")
         elif at_bottom:w.see("end")
         self.schedule_fit()
+    def show_pic(self,url,image):
+        from PIL import ImageTk
+        photo=ImageTk.PhotoImage(image,master=self.root)
+        self.set_output(f"[Open original image]({url})",formatted=True)
+        w=self.output;w.configure(state="normal")
+        w.image_create("answer_start",image=photo)
+        w.insert("answer_start + 1 chars","\n")
+        self.inline_images.append(photo)
+        w.configure(state="disabled");w.see("answer_start");self.schedule_fit()
     def render_markdown(self,txt):
         w=self.output; fenced=False
         pattern=re.compile(r"(\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|`[^`]+`)")
@@ -1369,11 +1420,18 @@ class App:
         if not q:return
         if sync_bangs(self.cfg):save(self.cfg)
         try:
-            named=parse_named_bang(q)
+            command=re.match(r"^!!([A-Za-z][A-Za-z0-9_-]*)(?:\s+|$)",q)
+            result=None
+            if command and command[1].casefold() in NAMED_BANG_HANDLERS:
+                result=NAMED_BANG_HANDLERS[command[1].casefold()](q[command.end():])
+                named=None
+            else:named=parse_named_bang(q)
             bang,prompt=(None,named) if named is not None else parse_bang(self.cfg,q)
+            if result is not None:prompt=q
         except ValueError as exc:
             messagebox.showinfo("Shortcut",str(exc),parent=self.root);return
-        self.clear_input();self.begin_turn(q);self.history.append({"role":"user","content":prompt})
+        self.clear_input();self.begin_turn(q)
+        if result is None:self.history.append({"role":"user","content":prompt})
         self.busy=True;self.set_scope_enabled(False);self.job+=1;job=self.job;self.stop=CancelJob();stop=self.stop
         self.stats=[];self.capacity=None;self.started=time.monotonic();self.show_metrics()
         self.phrase=random.choice(PHRASES);self.stage=""; cfg={**self.cfg,"scope":self.scope.get(),"specific_tools":self.specific_tools[:]};hist=visible_history(self.history)
@@ -1387,9 +1445,13 @@ class App:
                 if stop.is_set():return False
             return box[0]
         def worker():
-            try:emit("done",answer(cfg,hist,emit,stop,approve))
+            try:
+                if result is not None:
+                    stop.check()
+                    emit("pic",(result,fetch_pic(result,stop)))
+                else:emit("done",answer(cfg,hist,emit,stop,approve))
             except InterruptedError:pass
-            except Exception as ex:emit("error",str(ex))
+            except Exception as ex:emit("pic_error" if result is not None else "error",str(ex))
         threading.Thread(target=worker,daemon=True).start()
     def animate(self):
         if self.busy:
@@ -1415,6 +1477,13 @@ class App:
                     t,args,ev,box=val
                     box[0]=messagebox.askyesno("Approve tool call",t["key"]+"\n\n"+json.dumps(args,ensure_ascii=False)[:1500]+"\n\nAllow this call?",parent=self.root)
                     ev.set()
+                elif event in ("pic","pic_error"):
+                    self.busy=False;self.set_scope_enabled(True)
+                    try:
+                        if event=="pic":self.show_pic(*val)
+                        else:self.set_output("Image request failed: "+val)
+                    except Exception as exc:self.set_output("Image display failed: "+str(exc))
+                    self.show_metrics();self.status.configure(text="Image request complete.");self.export_button.configure(state="normal")
                 elif event=="done":
                     self.busy=False;self.set_scope_enabled(True);self.set_output(val,formatted=True);self.show_metrics();self.status.configure(text="Done. Witness me.");self.export_button.configure(state="normal")
                 elif event=="error":
