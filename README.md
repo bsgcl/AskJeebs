@@ -39,7 +39,7 @@ Unconfigured tools, ordinary non-selector questions, named prompt bangs and thei
 
 ## Named prompt bangs
 
-`prompts.json`, beside `settings.json`, maps case-sensitive names to prompt strings. The bundled `!!edit` prompt edits supplied text without answering its questions or explaining changes.
+`prompts.json`, beside `settings.json`, maps names to prompt strings. The bundled `!!edit` prompt edits supplied text without answering its questions or explaining changes. `!!riff` is case-insensitive (`!!riff` or `!!RIFF`) and uses its canonical prompt in the same registry.
 
 ```text
 !!edit Heres my text, can you tidy it up?
@@ -64,7 +64,14 @@ Registry format (this example defines a separate custom prompt):
 
 Use `!!tidy <text>` with that example. Names start with an ASCII letter and may contain letters, digits, underscores and hyphens. Values must be non-empty strings; use `\n` escapes for newlines inside JSON strings. Add entries alongside `edit` to retain the bundled prompt.
 
-The registry is read on every named invocation: edits take effect without restarting. The registered prompt is prepended to the supplied text, separated by a blank line. Named bangs use the existing **No tools** inference path with only the current input, not earlier conversation turns. The visible chat remains available for export and subsequent ordinary follow-ups. Your selected tool scope is unchanged. Missing/unreadable files, invalid JSON or registry entries, unknown names and missing input display an error without starting inference. Ordinary queries and numerical tool bangs do not require the registry.
+The registry is read on every named invocation: edits take effect without restarting. The registered prompt is prepended to the supplied text, separated by a blank line. Named bangs other than `!!riff` use the existing **No tools** inference path with only the current input, not earlier conversation turns. The visible chat remains available for export and subsequent ordinary follow-ups. Your selected tool scope is unchanged. Missing/unreadable files, invalid JSON or registry entries, unknown names and missing input display an error without starting inference. Ordinary queries and numerical tool bangs do not require the registry.
+
+`!!riff <quote>` checks a film quote using the configured Exa MCP search tool, regardless of the current Local/Web/Specific selection. Exa search must be enabled and connected; if it is unavailable or evidence is insufficient, Jeebs demurs rather than claiming a match. This command is code-restricted to `Exa Basic:web_search_exa`; it cannot call other MCP tools. Earlier conversation turns are excluded from the model request. The reply is presented as the responding dialogue first, speaker attribution second, and clickable search sources last. Example:
+
+```text
+!!riff Don't do that. Don't give me hope
+```
+
 
 ## Direct MCP results: pass-through
 
