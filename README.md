@@ -25,6 +25,18 @@ Numbers are assigned to individual tools, not whole MCP servers. They are saved 
 
 A shortcut requires an actual tool call, but that alone does not guarantee useful evidence. MCP errors, permissions and model limitations still apply.
 
+## Opt-in raw requests for selected tools
+
+An optional root setting maps exact `server:tool` keys to a schema-declared string argument:
+
+```json
+"raw_request_tools": {"muvitimes:get_showtimes":"query"}
+```
+
+For explicitly selected opted-in tools only, Jeebs passes the complete selector-stripped current request into that argument without model argument generation. Explicit JSON objects are parsed as arguments instead. The generated/explicit object is validated against the discovered schema, then existing tool selection and approval controls apply. Invalid configuration, malformed JSON or schema violations fail without dispatch. No prior conversation is included. Direct-result rendering remains supported; without a direct marker this branch displays the returned tool text rather than asking a model to rewrite it.
+
+Unconfigured tools, ordinary non-selector questions, named prompt bangs and their existing model pipelines are unchanged. This is generic text delivery: cinema/title/date interpretation belongs to the selected MCP. Keep `raw_requests.py` beside `ask-jeebs.pyw` when deploying the desktop application. Restart a running desktop instance after changing code/settings; the settings file is private and is not published.
+
 ## Named prompt bangs
 
 `prompts.json`, beside `settings.json`, maps case-sensitive names to prompt strings. The bundled `!!edit` prompt edits supplied text without answering its questions or explaining changes.

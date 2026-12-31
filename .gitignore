@@ -6,6 +6,23 @@ exports/
 .env
 .env.*
 *.log
+settings.json.*
+*.bak
+*.bak.*
+*.backup
+*.backup.*
+*.before-*
+credentials*
+secrets.*
+.secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+.netrc
+/IMPLEMENTATION-*.md
+/AUDIT-*.md
+/MILESTONE-CLOSURE-*.md
 
 # Python and editor artefacts
 __pycache__/

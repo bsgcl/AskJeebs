@@ -12,6 +12,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.request import Request, urlopen, build_opener, HTTPHandler, HTTPSHandler
 from urllib.error import HTTPError
+from raw_requests import raw_arguments, validate_arguments
 
 HERE = pathlib.Path(__file__).resolve().parent
 SETTINGS = HERE / "settings.json"
@@ -757,6 +758,17 @@ def answer_impl(cfg,history,emit,stop,approve):
     try:
         chosen=[t for t in tools if selection(cfg,t)]
         if not chosen:return finish(f"No connected {scope} tools. Check Settings or choose another scope.")
+        # Generic opt-in only: unconfigured tools retain the existing model pipeline.
+        selected=next((t for t in chosen if t['key']==cfg.get('bang_tool')),None)
+        if selected is not None:
+            args=raw_arguments(cfg.get('raw_request_tools'),selected['key'],history[-1]['content'],selected['schema'])
+            if args is not None:
+                validate_arguments(args,selected['schema'])
+                stop.check()
+                if not selected['trusted'] and not approve(selected,args):return finish('Tool not approved.')
+                emit('stage','Consulting '+selected['server']+' / '+selected['name'])
+                out=tool_text(invoke(selected,args))
+                return finish(selected_direct_result(cfg,selected,out) or out)
         automatic_fx=next((t for t in chosen if t.get("builtin_fx")),None)
         lookup,spec=schemas(chosen)
         model=model_id(cfg)
