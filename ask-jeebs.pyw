@@ -785,14 +785,14 @@ def render_riff(text, sources):
             dialogue=obj.get("dialogue"); character=obj.get("character")
             if not all(isinstance(v,str) and v.strip() and "\n" not in v and "\r" not in v for v in (dialogue,character)):
                 raise ValueError()
-            body=dialogue.strip()+"\n\n- "+character.strip()
+            body=dialogue.strip()+"\n- "+character.strip()
         elif status=="unverified":
             body=failure
         else:raise ValueError()
     except (ValueError,TypeError):
         body=failure
     if sources:
-        body+="\n\n- Search sources: "+" · ".join(f"[Source {i}]({url})" for i,url in enumerate(sources[:5],1))
+        body+=("\n" if body!=failure else "\n\n")+"- Search sources: "+" · ".join(f"[Source {i}]({url})" for i,url in enumerate(sources[:5],1))
     return body
 
 
@@ -1047,7 +1047,7 @@ class App:
         self.output.tag_configure("italic",font=(self.ui_font,12,"italic"))
         self.output.tag_configure("heading",font=(self.title_font,15,"bold"), foreground=AMBER,spacing1=9,spacing3=7)
         self.output.tag_configure("code",font=(self.mono,11),foreground=AMBER,background=BG)
-        self.output.tag_configure("bullet",lmargin1=10,lmargin2=28)
+        self.output.tag_configure("bullet",lmargin1=10,lmargin2=28,spacing1=0,spacing3=0)
         self.output.configure(state="disabled")
         self.root.update_idletasks();self.center();self.fit_bubble()
         self.root.after(100,self.input.focus_force)
@@ -1345,16 +1345,18 @@ class App:
             bullet=re.match(r"^(\s*)[-*]\s+(.*)$",line)
             if bullet:line="  "*min(len(bullet[1])//2,3)+"• "+bullet[2]
             links=re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
+            line_start=w.index("end-1c")
             pos=0
             for match in links.finditer(line):
-                w.insert("end",line[pos:match.start()])
+                w.insert("end",line[pos:match.start()],())
                 tag="url_"+str(len(w.tag_names()))
                 w.insert("end",match[1],tag)
                 w.tag_configure(tag,foreground="#70baff",underline=True)
                 w.tag_bind(tag,"<Button-1>",lambda e,url=match[2]:webbrowser.open(url))
                 pos=match.end()
             if pos:
-                w.insert("end",line[pos:]+"\n")
+                w.insert("end",line[pos:]+"\n",())
+                if bullet:w.tag_add("bullet",line_start,"end-1c")
                 continue
             for part in pattern.split(line):
                 tag=""
@@ -1364,7 +1366,8 @@ class App:
                 elif part.startswith("`") and part.endswith("`") and len(part)>2:part=part[1:-1];tag="code"
                 tags=tuple(t for t in (tag,"bullet" if bullet else "") if t)
                 w.insert("end",part,tags)
-            w.insert("end","\n")
+            w.insert("end","\n",())
+            if bullet:w.tag_add("bullet",line_start,"end-1c")
     def show_metrics(self):
         if self.started is None:return
         elapsed=time.monotonic()-self.started

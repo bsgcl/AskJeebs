@@ -42,7 +42,7 @@ class RiffScopeTests(unittest.TestCase):
         previous=[{"role":"user","content":"older unrelated turn"},{"role":"assistant","content":"old response"}]
         result,complete,invoke,canonical=self.run_riff("!!riff Don't do that. Don't give me hope",[calls,final],previous)
         self.assertIn("very next line",canonical)
-        self.assertEqual(result,"Verified response\n\n- Speaker\n\n- Search sources: [Source 1](https://example.org/film)")
+        self.assertEqual(result,"Verified response\n- Speaker\n- Search sources: [Source 1](https://example.org/film)")
         invoke.assert_called_once()
         self.assertEqual(invoke.call_args.args[0]["key"],EXA_SEARCH)
         self.assertEqual(len(complete.call_args_list),2)
