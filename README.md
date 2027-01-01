@@ -73,6 +73,46 @@ The registry is read on every named invocation: edits take effect without restar
 ```
 
 
+## Deterministic LLM-Wiki recall: `!!recall`
+
+`!!recall <question>` is an explicit, per-turn retrieval path. It requires both selected `llm-wiki:wiki_search` and `llm-wiki:wiki_get_page` tools and does not expand the current tool scope or ask the model to select tools. Each recall makes two bounded searches: the question and `current-state <question>` (restricted to concept pages when supported by the schema), capped at five results each. The deterministic planner reads at most two pages and synthesizes from pages actually fetched. Historical questions can combine applicable current evidence with one relevant historical page. If no usable page is retrieved, Jeebs abstains.
+
+The path does not auto-route ordinary status questions, add compound-topic searches, or special-case ordinary follow-ups. Recall synthesis suppresses delimiter-marked reasoning from its response and recall-only context; the sanitized answer is what enters subsequent conversation history and Markdown export. Ordinary conversation, named bangs and MCP calls retain their original progressive streaming and are not reasoning-filtered. Untagged recall text is held until completion, then released intact; this filter is marker-based rather than semantic. Model-produced citations are not mechanically verified, and the five-result/two-page limits can miss relevant evidence.
+
+### Add a current-state page without changing Python
+
+Create a current-state concept page using the LLM-Wiki MCP's approved `wiki_put_page` path. Ask the wiki operator to enable the write tool for that approved change if it is disabled; AskJeebs does not enable it or bypass wiki protections. Do not edit wiki files or immutable `raw/` sources directly. A useful page shape is:
+
+```markdown
+---
+type: concept
+slug: current-media
+title: Current media setup
+tags:
+  - current-state
+  - media
+  - video
+  - nova-player
+  - playback
+---
+
+## Verification date and scope
+
+Verified on YYYY-MM-DD. State what host, paths, services, or evidence were inspected.
+
+## Confirmed current state
+
+Record only facts established by the checks, with dates and useful identifiers.
+
+## Limitations
+
+Record what was not inspected and what cannot be concluded.
+```
+
+A `current-…` slug is a discovery hint, not proof of authority. The fetched page must contain an ISO-looking verification date and a current/live/confirmed heading; it must also carry the `current-state` tag or a legacy `Verification date and scope/method` heading. This is a structural heuristic: the runtime checks a date-shaped string, not calendar validity or that the date is physically inside the verification section. Put topic synonyms in `tags` and near the beginning of the body; Wiki search indexes page slugs, tags and body text, not arbitrary aliases. Keep the slug, tags and opening body aligned with likely questions.
+
+A successful LLM-Wiki MCP write reloads that server's search index. Recall performs fresh searches on each invocation and keeps no page registry, so an updated page needs no AskJeebs code change or restart. Discovery remains capped at five results per search, two searches and two page reads; a relevant page outside those result windows can be missed. Keep verification date, provenance and limitations current so historical plans are not presented as live facts.
+
 ## Direct MCP results: pass-through
 
 Small LLMs can misquote or omit retrieved facts. Jeebs can append the original tool output directly after its answer, so you can inspect the evidence yourself.
