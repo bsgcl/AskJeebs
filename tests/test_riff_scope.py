@@ -24,7 +24,7 @@ class RiffScopeTests(unittest.TestCase):
         canonical=j.parse_named_bang("!!riff "+prompt)
         history=(previous or [])+[{"role":"user","content":canonical}]
         cfg=dict(j.DEFAULT,scope="Web",riff_bang=True,named_bang=True,
-                 selected=[EXA_SEARCH,OTHER],tool_categories={EXA_SEARCH:"Web",OTHER:"Local"})
+                 original_request=raw,selected=[EXA_SEARCH,OTHER],tool_categories={EXA_SEARCH:"Web",OTHER:"Local"})
         search=tool(EXA_SEARCH,"web_search_exa")
         unrelated=tool(OTHER,"list_directory")
         response={"content":[{"type":"text","text":"Search result https://example.org/film"}]}
@@ -33,7 +33,9 @@ class RiffScopeTests(unittest.TestCase):
              patch.object(j,"context_capacity",return_value=4096), \
              patch.object(j,"invoke",return_value=response) as invoke, \
              patch.object(j,"completion",side_effect=replies) as complete:
-            result=j.answer(cfg,history,lambda *args:None,j.CancelJob())
+            events=[]
+            result=j.answer(cfg,history,lambda *args:events.append(args),j.CancelJob())
+            self.assertEqual(events[-1],("context",(previous or [])+[{"role":"user","content":raw},{"role":"assistant","content":result}]))
         return result,complete,invoke,canonical
 
     def test_actual_riff_dispatch_avoids_unbound_t_and_isolates_history(self):

@@ -20,6 +20,14 @@ class RawRequests(unittest.TestCase):
         q='Avengers Doomsday at Belmont tomorrow\nplease'
         answer,calls=self.run_hook(q)
         self.assertEqual(calls[0].args[1],{'query':q});self.assertIn('Exact source https://example.org',answer)
+    def test_direct_result_retains_original_selector_and_prior_context(self):
+        previous=[{"role":"user","content":"older question"},{"role":"assistant","content":"older answer"}]
+        cfg=dict(self.cfg,original_request="!!3 movie")
+        events=[]
+        with patch.object(j,"discover",return_value=([self.tool],[])),patch.object(j,"invoke",return_value=self.result) as invoke,patch.object(j,"completion",side_effect=AssertionError("model must not run")):
+            result=j.answer(cfg,previous+[{"role":"user","content":"movie"}],lambda *a:events.append(a),j.CancelJob())
+            self.assertEqual(invoke.call_args.args[1],{"query":"movie"})
+            self.assertEqual(events[-1],("context",previous+[{"role":"user","content":"!!3 movie"},{"role":"assistant","content":result}]))
     def test_explicit_json_preserved(self):
         _,calls=self.run_hook('{"date":"2027-01-01","query":"I Play Rocky at Belmont"}')
         self.assertEqual(calls[0].args[1],{'date':'2027-01-01','query':'I Play Rocky at Belmont'})

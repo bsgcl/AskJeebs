@@ -39,6 +39,20 @@ class PromptBangs(unittest.TestCase):
         for query in ('!!4 question', '!!3'):
             with self.assertRaises(ValueError):j.parse_bang(cfg, query)
 
+    def test_named_bang_followup_retains_original_request(self):
+        previous=[{"role":"user","content":"headache"},{"role":"assistant","content":"rest"}]
+        raw="!!eli5 solar power"
+        events=[]
+        cfg=dict(j.DEFAULT,scope="No tools",named_bang=True,original_request=raw)
+        with patch.object(j,"model_id",return_value="fixture"), patch.object(j,"context_capacity",return_value=4096), patch.object(j,"completion",return_value={"content":"Solar panels convert sunlight."}) as complete:
+            j.answer(cfg,previous+[{"role":"user","content":"PRIVATE TEMPLATE\n\nsolar power"}],lambda *a:events.append(a),j.CancelJob())
+            self.assertEqual(complete.call_args.args[2][-1]["content"],"PRIVATE TEMPLATE\n\nsolar power")
+            self.assertEqual(len(complete.call_args.args[2]),2)
+            history=events[-1][1]
+            self.assertEqual(history,previous+[{"role":"user","content":raw},{"role":"assistant","content":"Solar panels convert sunlight."}])
+            j.answer(dict(j.DEFAULT,scope="No tools"),history+[{"role":"user","content":"Explain scientifically"}],lambda *a:None,j.CancelJob())
+            self.assertEqual(complete.call_args.args[2][1:-1],history)
+
     def test_no_tools_pipeline_history_events_and_cancellation(self):
         history = [{'role':'user','content':'old question'}, {'role':'assistant','content':'old answer'},
                    {'role':'user','content':j.parse_named_bang('!!edit\nNew text')}]

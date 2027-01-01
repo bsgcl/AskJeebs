@@ -798,6 +798,9 @@ def render_riff(text, sources):
 
 def answer_impl(cfg,history,emit,stop,approve):
     history=visible_history(history)
+    conversation=history[:]
+    if cfg.get("original_request") is not None and conversation:
+        conversation[-1]={"role":"user","content":cfg["original_request"]}
     scope=cfg.get("scope","Local")
     # Do not initialise direct MCPs outside the selected category during a query.
     riff=bool(cfg.get("riff_bang"))
@@ -820,7 +823,7 @@ def answer_impl(cfg,history,emit,stop,approve):
             text=append_reference_conversions(text,automatic_fx,emit,stop)
         stop.check()
         if direct_blocks:text=text+"\n\n"+"\n\n---\n\n".join(direct_blocks)
-        emit("context",history+[{"role":"assistant","content":text}])
+        emit("context",conversation+[{"role":"assistant","content":text}])
         return text
     if scope=="No tools":
         if stop.is_set():raise InterruptedError()
@@ -1490,10 +1493,13 @@ class App:
         except ValueError as exc:
             messagebox.showinfo("Shortcut",str(exc),parent=self.root);return
         self.clear_input();self.begin_turn(q)
-        if result is None:self.history.append({"role":"user","content":prompt})
+        if result is None:self.history.append({"role":"user","content":q})
         self.busy=True;self.set_scope_enabled(False);self.job+=1;job=self.job;self.stop=CancelJob();stop=self.stop
         self.stats=[];self.capacity=None;self.started=time.monotonic();self.show_metrics()
         self.phrase=random.choice(PHRASES);self.stage=""; cfg={**self.cfg,"scope":self.scope.get(),"specific_tools":self.specific_tools[:]};hist=visible_history(self.history)
+        if result is None:
+            hist[-1]={"role":"user","content":prompt}
+            cfg["original_request"]=q
         if riff:cfg.update(scope="Web",riff_bang=True,named_bang=True)
         elif named is not None:cfg.update(scope="No tools",named_bang=True)
         elif bang:cfg.update(scope="Specific",specific_tools=[bang],bang_tool=bang)
